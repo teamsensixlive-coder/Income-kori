@@ -65,6 +65,7 @@ import com.example.ui.components.KoriCard
 import com.example.ui.components.MetricPill
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusBadge
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.KoriTheme
 
 @Composable
@@ -73,11 +74,14 @@ fun ReferralScreen(
     referrals: List<ReferralRecord>,
     referralHeroBanner: String = "",
     isBusy: Boolean,
+    isGuestMode: Boolean = false,
+    onRequestLogin: () -> Unit = {},
     onApplyReferralCode: (code: String, ownCode: String) -> Unit,
     onPostMessage: (String, Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
+    val strings = LocalAppStrings.current
     val context = LocalContext.current
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
@@ -104,11 +108,11 @@ fun ReferralScreen(
                 IconButton(onClick = onBack, modifier = Modifier.testTag("referral_back_button")) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back"
+                        contentDescription = strings.back
                     )
                 }
                 Text(
-                    text = "Refer & Earn",
+                    text = strings.referAndEarn,
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -145,14 +149,14 @@ fun ReferralScreen(
                         .fillMaxWidth(0.72f)
                 ) {
                     Text(
-                        text = "Earn ${AppDefaults.formatCurrency(AppDefaults.REFERRAL_BONUS_AMOUNT)} per verified friend",
+                        text = strings.referralHeroTitleFormat.format(AppDefaults.formatCurrency(AppDefaults.REFERRAL_BONUS_AMOUNT)),
                         style = MaterialTheme.typography.headlineMedium,
                         color = Color.White,
                         fontWeight = FontWeight.ExtraBold
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Bonuses unlock only after genuine referrals complete their first approved task.",
+                        text = strings.referralHeroSubtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFFEDE8FF)
                     )
@@ -164,7 +168,7 @@ fun ReferralScreen(
         item {
             KoriCard(contentPadding = 18.dp) {
                 Text(
-                    text = "Your Unique Referral Code",
+                    text = strings.yourReferralCode,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -180,7 +184,7 @@ fun ReferralScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = ownCode.ifBlank { "LOADING..." },
+                            text = if (isGuestMode) strings.login.uppercase() else ownCode.ifBlank { "..." },
                             style = MaterialTheme.typography.headlineMedium,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.ExtraBold,
@@ -191,7 +195,9 @@ fun ReferralScreen(
                         Spacer(Modifier.width(8.dp))
                         IconButton(
                             onClick = {
-                                if (ownCode.isNotBlank()) {
+                                if (isGuestMode) {
+                                    onRequestLogin()
+                                } else if (ownCode.isNotBlank()) {
                                     clipboardManager.setText(AnnotatedString(ownCode))
                                     onPostMessage("Referral code $ownCode copied!", false)
                                 }
@@ -200,7 +206,7 @@ fun ReferralScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ContentCopy,
-                                contentDescription = "Copy referral code",
+                                contentDescription = strings.copyCode,
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -213,7 +219,9 @@ fun ReferralScreen(
                 ) {
                     OutlinedButton(
                         onClick = {
-                            if (referralLink.isNotBlank()) {
+                            if (isGuestMode) {
+                                onRequestLogin()
+                            } else if (referralLink.isNotBlank()) {
                                 clipboardManager.setText(AnnotatedString(referralLink))
                                 onPostMessage("Referral link copied!", false)
                             }
@@ -225,11 +233,13 @@ fun ReferralScreen(
                     ) {
                         Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Copy Link", maxLines = 1, softWrap = false)
+                        Text(strings.copyLink, maxLines = 1, softWrap = false)
                     }
                     Button(
                         onClick = {
-                            if (ownCode.isNotBlank()) {
+                            if (isGuestMode) {
+                                onRequestLogin()
+                            } else if (ownCode.isNotBlank()) {
                                 val intent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
                                     putExtra(
@@ -237,7 +247,7 @@ fun ReferralScreen(
                                         "Join Income Kori and earn rewards safely! Use my referral code $ownCode: $referralLink"
                                     )
                                 }
-                                context.startActivity(Intent.createChooser(intent, "Share referral code"))
+                                context.startActivity(Intent.createChooser(intent, strings.shareBtn))
                             }
                         },
                         shape = RoundedCornerShape(12.dp),
@@ -248,7 +258,7 @@ fun ReferralScreen(
                     ) {
                         Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Share", maxLines = 1, softWrap = false)
+                        Text(strings.shareBtn, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -261,7 +271,7 @@ fun ReferralScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 MetricPill(
-                    label = "Total Invited",
+                    label = strings.totalInvited,
                     value = referrals.size.toString(),
                     icon = Icons.Rounded.Group,
                     accent = MaterialTheme.colorScheme.primary,
@@ -269,7 +279,7 @@ fun ReferralScreen(
                     modifier = Modifier.weight(1f)
                 )
                 MetricPill(
-                    label = "Qualified",
+                    label = strings.qualifiedLabel,
                     value = qualifiedCount.toString(),
                     icon = Icons.Rounded.VerifiedUser,
                     accent = KoriTheme.colors.success,
@@ -279,7 +289,7 @@ fun ReferralScreen(
             }
             Spacer(Modifier.height(10.dp))
             MetricPill(
-                label = "Total Referral Earnings",
+                label = strings.totalReferralEarnings,
                 value = AppDefaults.formatCurrency(totalReferralEarnings),
                 icon = Icons.Rounded.CardGiftcard,
                 accent = KoriTheme.colors.warning,
@@ -301,9 +311,9 @@ fun ReferralScreen(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = if (profile?.referredByCode.isNullOrBlank()) {
-                            "Have a friend's referral code?"
+                            strings.haveReferralCode
                         } else {
-                            "Referral code applied"
+                            strings.referralCodeApplied
                         },
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
@@ -312,7 +322,7 @@ fun ReferralScreen(
                 Spacer(Modifier.height(6.dp))
                 if (profile?.referredByCode.isNullOrBlank()) {
                     Text(
-                        text = "Enter once only. Self-referrals are blocked automatically by server rules.",
+                        text = strings.referralRuleHint,
                         style = MaterialTheme.typography.bodySmall,
                         color = KoriTheme.colors.textSecondary
                     )
@@ -324,25 +334,29 @@ fun ReferralScreen(
                         OutlinedTextField(
                             value = codeInput,
                             onValueChange = { if (it.length <= 20) codeInput = it.uppercase() },
-                            label = { Text("Friend's code") },
+                            label = { Text(strings.friendsCodeLabel) },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
                         Button(
                             onClick = {
-                                onApplyReferralCode(codeInput, ownCode)
-                                codeInput = ""
+                                if (isGuestMode) {
+                                    onRequestLogin()
+                                } else {
+                                    onApplyReferralCode(codeInput, ownCode)
+                                    codeInput = ""
+                                }
                             },
-                            enabled = codeInput.trim().length >= 6 && !isBusy,
+                            enabled = if (isGuestMode) true else (codeInput.trim().length >= 6 && !isBusy),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.heightIn(min = 52.dp)
                         ) {
-                            Text("Apply")
+                            Text(if (isGuestMode) strings.login else strings.apply)
                         }
                     }
                 } else {
                     Text(
-                        text = "Linked to code ${profile?.referredByCode}. Cannot be modified.",
+                        text = strings.linkedToCodeFormat.format(profile?.referredByCode.orEmpty()),
                         style = MaterialTheme.typography.bodyMedium,
                         color = KoriTheme.colors.success
                     )
@@ -352,14 +366,14 @@ fun ReferralScreen(
 
         // Referral History
         item {
-            SectionHeader(title = "Invited Friends")
+            SectionHeader(title = strings.invitedFriendsTitle)
         }
 
         if (referrals.isEmpty()) {
             item {
                 EmptyStateCard(
-                    title = "No referrals yet",
-                    subtitle = "Share your code above to invite friends. Verified referrals will appear here automatically.",
+                    title = strings.noReferralsTitle,
+                    subtitle = strings.noReferralsSubtitle,
                     icon = Icons.Rounded.Group
                 )
             }

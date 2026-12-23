@@ -64,6 +64,7 @@ import com.example.ui.components.GradientActionButton
 import com.example.ui.components.KoriCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusBadge
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.KoriTheme
 import kotlinx.coroutines.delay
 
@@ -73,10 +74,13 @@ fun EarnScreen(
     rewardClaims: List<RewardClaim>,
     surveys: List<SurveyItem>,
     isBusy: Boolean,
+    isGuestMode: Boolean = false,
+    onRequestLogin: () -> Unit = {},
     onClaimDailyCheckin: (dayNumber: Int, rewardAmount: Double) -> Unit,
     onSubmitAdReward: (currentAdsToday: Int, dailyLimit: Int) -> Unit,
     onSubmitSurvey: (survey: SurveyItem, responseSummary: String) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     val todayKey = AppDefaults.todayDateKey()
     val todayCheckin = rewardClaims.firstOrNull {
         it.claimType == "CHECKIN" && it.claimDateKey == todayKey
@@ -112,12 +116,12 @@ fun EarnScreen(
         item {
             Column {
                 Text(
-                    text = "Earn Center",
+                    text = strings.earnCenter,
                     style = MaterialTheme.typography.headlineLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Watch rewarded ads, build your streak, and complete surveys.",
+                    text = strings.earnSubtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = KoriTheme.colors.textSecondary
                 )
@@ -148,12 +152,12 @@ fun EarnScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Watch Rewarded Video",
+                            text = strings.watchRewardedVideo,
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Earn ${AppDefaults.formatCurrency(AdMobConfig.DEFAULT_AD_REWARD_AMOUNT)} per verified ad",
+                            text = strings.earnPerVerifiedAdFormat.format(AppDefaults.formatCurrency(AdMobConfig.DEFAULT_AD_REWARD_AMOUNT)),
                             style = MaterialTheme.typography.bodySmall,
                             color = KoriTheme.colors.success,
                             fontWeight = FontWeight.SemiBold
@@ -165,7 +169,7 @@ fun EarnScreen(
                         shape = RoundedCornerShape(50)
                     ) {
                         Text(
-                            text = "$adsRemaining/$dailyLimit left",
+                            text = "$adsRemaining/$dailyLimit ${strings.leftLabel}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -195,11 +199,7 @@ fun EarnScreen(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (AdMobConfig.USE_TEST_ADS) {
-                            "Test AdMob mode • Rewards verify via Server-Side Verification (SSV)."
-                        } else {
-                            "Secured by AdMob Server-Side Verification (SSV)."
-                        },
+                        text = if (AdMobConfig.USE_TEST_ADS) strings.testAdMobNote else strings.liveAdMobNote,
                         style = MaterialTheme.typography.bodySmall,
                         color = KoriTheme.colors.textSecondary
                     )
@@ -207,13 +207,17 @@ fun EarnScreen(
                 Spacer(Modifier.height(14.dp))
                 GradientActionButton(
                     text = if (adsRemaining > 0) {
-                        "Watch Ad • +${AppDefaults.formatCurrency(AdMobConfig.DEFAULT_AD_REWARD_AMOUNT)}"
+                        "${strings.watchAdNow} • +${AppDefaults.formatCurrency(AdMobConfig.DEFAULT_AD_REWARD_AMOUNT)}"
                     } else {
-                        "Daily Ad Limit Reached"
+                        strings.dailyAdLimitReached
                     },
                     onClick = {
-                        adCountdown = 5
-                        adDialogState = true
+                        if (isGuestMode) {
+                            onRequestLogin()
+                        } else {
+                            adCountdown = 5
+                            adDialogState = true
+                        }
                     },
                     enabled = adsRemaining > 0 && !isBusy,
                     icon = Icons.Rounded.PlayCircle,
@@ -239,7 +243,7 @@ fun EarnScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Weekly Check-in Streak",
+                            text = strings.weeklyStreakCalendar,
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -253,7 +257,7 @@ fun EarnScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Current streak: ${wallet.checkinStreak} day(s). Claim once per day — duplicate claims are blocked by Firestore rules.",
+                    text = strings.currentStreakHintFormat.format(wallet.checkinStreak.toInt()),
                     style = MaterialTheme.typography.bodySmall,
                     color = KoriTheme.colors.textSecondary
                 )
@@ -321,9 +325,9 @@ fun EarnScreen(
                 Spacer(Modifier.height(14.dp))
                 GradientActionButton(
                     text = if (todayCheckin != null) {
-                        "Check-in Submitted (${todayCheckin.status})"
+                        strings.checkinSubmittedFormat.format(todayCheckin.status)
                     } else {
-                        "Claim Day $currentStreakDay (${AppDefaults.formatCurrency(todayCheckinReward)})"
+                        strings.claimDayFormat.format(currentStreakDay, AppDefaults.formatCurrency(todayCheckinReward))
                     },
                     onClick = { onClaimDailyCheckin(currentStreakDay, todayCheckinReward) },
                     enabled = todayCheckin == null && !isBusy,
@@ -335,14 +339,14 @@ fun EarnScreen(
 
         // Surveys
         item {
-            SectionHeader(title = "Available Surveys")
+            SectionHeader(title = strings.availableSurveys)
         }
 
         if (surveys.isEmpty()) {
             item {
                 EmptyStateCard(
-                    title = "No surveys right now",
-                    subtitle = "Check back soon for new research panels.",
+                    title = strings.noSurveysTitle,
+                    subtitle = strings.noSurveysSubtitle,
                     icon = Icons.Rounded.Quiz
                 )
             }
@@ -406,14 +410,16 @@ fun EarnScreen(
                             StatusBadge(status = claim.status)
                         } else {
                             Button(
-                                onClick = { selectedSurvey = survey },
+                                onClick = {
+                                    if (isGuestMode) onRequestLogin() else selectedSurvey = survey
+                                },
                                 enabled = !isBusy,
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .testTag("start_survey_${survey.id}")
                             ) {
-                                Text("Start Survey", maxLines = 1, softWrap = false)
+                                Text(strings.startSurvey, maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -434,7 +440,7 @@ fun EarnScreen(
             },
             title = {
                 Text(
-                    text = if (adCountdown > 0) "Rewarded Ad Session" else "Ready to Verify",
+                    text = if (adCountdown > 0) strings.adSessionTitle else strings.adReadyVerifyTitle,
                     textAlign = TextAlign.Center
                 )
             },
@@ -447,7 +453,7 @@ fun EarnScreen(
                     if (adCountdown > 0) {
                         CircularProgressIndicator(modifier = Modifier.size(36.dp))
                         Text(
-                            text = "Preview ad timer: ${adCountdown}s remaining...\n\nTo serve live ads, connect your production AdMob App ID and SSV Cloud Function endpoint.",
+                            text = strings.adTimerHintFormat.format(adCountdown),
                             style = MaterialTheme.typography.bodySmall,
                             color = KoriTheme.colors.textSecondary,
                             textAlign = TextAlign.Center
@@ -470,7 +476,7 @@ fun EarnScreen(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = "This logs a PENDING SSV verification request in Firestore. No fake balance is added locally.",
+                                    text = strings.adPendingNotice,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -488,7 +494,7 @@ fun EarnScreen(
                     enabled = adCountdown == 0 && !isBusy,
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Submit for Verification")
+                    Text(strings.submitForVerification)
                 }
             },
             dismissButton = {
@@ -496,7 +502,7 @@ fun EarnScreen(
                     onClick = { adDialogState = false },
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Cancel")
+                    Text(strings.cancel)
                 }
             }
         )
@@ -520,6 +526,7 @@ private fun SurveyDialog(
     onDismiss: () -> Unit,
     onSubmit: (String) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     var responseText by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -527,21 +534,21 @@ private fun SurveyDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "${survey.provider} • Reward: ${AppDefaults.formatCurrency(survey.rewardAmount)}",
+                    text = "${survey.provider} • ${AppDefaults.formatCurrency(survey.rewardAmount)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = KoriTheme.colors.success,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Share your quick feedback to complete this verification request:",
+                    text = strings.surveyPrompt,
                     style = MaterialTheme.typography.bodyMedium,
                     color = KoriTheme.colors.textSecondary
                 )
                 OutlinedTextField(
                     value = responseText,
                     onValueChange = { responseText = it },
-                    label = { Text("Your answer") },
-                    placeholder = { Text("Write a brief honest response...") },
+                    label = { Text(strings.yourAnswerLabel) },
+                    placeholder = { Text(strings.yourAnswerHint) },
                     minLines = 3,
                     maxLines = 5,
                     modifier = Modifier.fillMaxWidth()
@@ -554,7 +561,7 @@ private fun SurveyDialog(
                 enabled = responseText.trim().length >= 5,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("Submit Survey")
+                Text(strings.submitSurveyBtn)
             }
         },
         dismissButton = {
@@ -562,7 +569,7 @@ private fun SurveyDialog(
                 onClick = onDismiss,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("Cancel")
+                Text(strings.cancel)
             }
         }
     )

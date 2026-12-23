@@ -30,7 +30,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -83,7 +85,11 @@ import com.example.data.firebase.registerWithEmailPassword
 import com.example.data.firebase.sendPasswordReset
 import com.example.data.firebase.signInWithEmailPassword
 import com.example.data.model.AppBranding
+import com.example.data.prefs.AppLanguage
 import com.example.ui.components.BrandingImage
+import com.example.ui.i18n.LanguageTogglePill
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.LocalAppStrings
 
 private val AuthBg = Color(0xFF060612)
 private val AuthFieldBg = Color(0xFF141428)
@@ -100,11 +106,19 @@ private val AuthSuccessText = Color(0xFF7AF0BE)
 @Composable
 fun AuthScreen(
     branding: AppBranding = AppBranding(),
+    language: AppLanguage = LocalAppLanguage.current,
+    onChangeLanguage: ((AppLanguage) -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
     onAuthSuccess: () -> Unit,
     onEnterDemoMode: () -> Unit = {},
 ) {
+    val strings = LocalAppStrings.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    if (onBack != null) {
+        BackHandler(onBack = onBack)
+    }
 
     var isRegisterMode by rememberSaveable { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
@@ -119,6 +133,22 @@ fun AuthScreen(
     var passwordVisible by remember { mutableStateOf(false) }
     var acceptedTerms by rememberSaveable { mutableStateOf(false) }
 
+    val resolvedAppTitle = if (branding.appTitle.isBlank() || branding.appTitle == "Income Kori") {
+        strings.appName
+    } else branding.appTitle
+    val resolvedLoginTitle = if (branding.loginTitle.isBlank() || branding.loginTitle == "Welcome back!") {
+        strings.authLoginTitle
+    } else branding.loginTitle
+    val resolvedLoginSubtitle = if (branding.loginSubtitle.isBlank() || branding.loginSubtitle == "Watch ads, complete tasks, and earn rewards") {
+        strings.authLoginSubtitle
+    } else branding.loginSubtitle
+    val resolvedRegisterTitle = if (branding.registerTitle.isBlank() || branding.registerTitle == "Create Account") {
+        strings.authRegisterTitle
+    } else branding.registerTitle
+    val resolvedRegisterSubtitle = if (branding.registerSubtitle.isBlank() || branding.registerSubtitle == "Free registration") {
+        strings.authRegisterSubtitle
+    } else branding.registerSubtitle
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -132,26 +162,50 @@ fun AuthScreen(
                 .fillMaxSize()
                 .widthIn(max = 480.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp, vertical = 18.dp),
+                .padding(horizontal = 22.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            if (onBack != null || onChangeLanguage != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    if (onBack != null) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.testTag("auth_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = strings.back,
+                                tint = Color.White
+                            )
+                        }
+                    } else {
+                        Spacer(Modifier.size(48.dp))
+                    }
+                    if (onChangeLanguage != null) {
+                        LanguageTogglePill(
+                            language = language,
+                            onToggle = onChangeLanguage,
+                            darkStyle = true
+                        )
+                    }
+                }
+            }
+
             AnimatedContent(
                 targetState = isRegisterMode,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
                 label = "auth_hero_card"
             ) { registerMode ->
                 AuthHeroCard(
-                    appTitle = branding.appTitle.ifBlank { "Income Kori" },
-                    title = if (registerMode) {
-                        branding.registerTitle.ifBlank { "Create Account" }
-                    } else {
-                        branding.loginTitle.ifBlank { "Welcome back!" }
-                    },
-                    subtitle = if (registerMode) {
-                        branding.registerSubtitle.ifBlank { "Free registration" }
-                    } else {
-                        branding.loginSubtitle.ifBlank { "Watch ads, complete tasks, and earn rewards" }
-                    },
+                    appTitle = resolvedAppTitle,
+                    title = if (registerMode) resolvedRegisterTitle else resolvedLoginTitle,
+                    subtitle = if (registerMode) resolvedRegisterSubtitle else resolvedLoginSubtitle,
                     logoImage = branding.logoImage,
                     showLogoImage = branding.showLogoImage,
                     bannerImage = if (registerMode) {
@@ -164,7 +218,7 @@ fun AuthScreen(
                     } else {
                         branding.loginShowBanner
                     },
-                    bannerOpacity = branding.loginBannerOpacity.toFloat().coerceIn(0.05f, 0.85f)
+                    bannerOpacity = branding.loginBannerOpacity.toFloat().coerceIn(0.05f, 1.0f)
                 )
             }
 
@@ -209,10 +263,10 @@ fun AuthScreen(
             if (isRegisterMode) {
                 // Full Name
                 AuthLabeledField(
-                    label = "Full Name",
+                    label = strings.authFullName,
                     value = fullName,
                     onValueChange = { if (it.length <= 80) fullName = it },
-                    placeholder = "Your full name",
+                    placeholder = strings.authFullNameHint,
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Words,
                         imeAction = ImeAction.Next
@@ -224,10 +278,10 @@ fun AuthScreen(
 
             // Email
             AuthLabeledField(
-                label = "Email",
+                label = strings.authEmail,
                 value = email,
                 onValueChange = { if (it.length <= 120) email = it },
-                placeholder = "you@example.com",
+                placeholder = strings.authEmailHint,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Email,
                     imeAction = ImeAction.Next
@@ -239,10 +293,10 @@ fun AuthScreen(
 
             // Password
             AuthLabeledField(
-                label = "Password",
+                label = strings.authPassword,
                 value = password,
                 onValueChange = { if (it.length <= 128) password = it },
-                placeholder = "At least 8 characters",
+                placeholder = strings.authPasswordHint,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
                     imeAction = if (isRegisterMode) ImeAction.Next else ImeAction.Done
@@ -252,7 +306,7 @@ fun AuthScreen(
                     IconButton(onClick = { passwordVisible = !passwordVisible }) {
                         Icon(
                             imageVector = if (passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                            contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                            contentDescription = if (passwordVisible) strings.authHidePassword else strings.authShowPassword,
                             tint = AuthPlaceholder
                         )
                     }
@@ -263,13 +317,13 @@ fun AuthScreen(
             if (isRegisterMode) {
                 Spacer(Modifier.height(14.dp))
                 AuthLabeledField(
-                    label = "Referral Code (optional)",
+                    label = strings.authReferralOptional,
                     value = referralCode,
                     onValueChange = { input ->
                         val cleaned = input.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }
                         if (cleaned.length <= 20) referralCode = cleaned
                     },
-                    placeholder = "e.g. AB12CD",
+                    placeholder = strings.authReferralHint,
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Characters,
                         imeAction = ImeAction.Done
@@ -298,7 +352,7 @@ fun AuthScreen(
                         modifier = Modifier.testTag("register_terms_checkbox")
                     )
                     Text(
-                        text = "I agree to the Terms & Privacy Policy",
+                        text = strings.authAgreeTerms,
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White.copy(alpha = 0.92f)
                     )
@@ -311,7 +365,7 @@ fun AuthScreen(
                         errorMessage = null
                         infoMessage = null
                         if (!acceptedTerms) {
-                            errorMessage = "Please agree to the Terms & Privacy Policy to continue."
+                            errorMessage = strings.authTermsRequiredError
                             return@Button
                         }
                         isLoading = true
@@ -351,7 +405,7 @@ fun AuthScreen(
                         )
                     } else {
                         Text(
-                            text = "Register",
+                            text = strings.register,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -361,8 +415,8 @@ fun AuthScreen(
                 Spacer(Modifier.height(18.dp))
 
                 AuthModeSwitchText(
-                    prefix = "Already have an account? ",
-                    action = "Login",
+                    prefix = strings.authHaveAccount,
+                    action = strings.login,
                     onClick = {
                         errorMessage = null
                         infoMessage = null
@@ -403,7 +457,7 @@ fun AuthScreen(
                             .testTag("forgot_password_button")
                     ) {
                         Text(
-                            text = "Forgot password?",
+                            text = strings.authForgotPassword,
                             style = MaterialTheme.typography.bodyMedium,
                             color = AuthVioletLink,
                             textDecoration = TextDecoration.Underline,
@@ -454,7 +508,7 @@ fun AuthScreen(
                         )
                     } else {
                         Text(
-                            text = "Login",
+                            text = strings.login,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -511,7 +565,7 @@ fun AuthScreen(
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            text = "Continue with Google",
+                            text = strings.authContinueGoogle,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White,
@@ -523,8 +577,8 @@ fun AuthScreen(
                 Spacer(Modifier.height(16.dp))
 
                 AuthModeSwitchText(
-                    prefix = "Don't have an account? ",
-                    action = "Register",
+                    prefix = strings.authNoAccount,
+                    action = strings.register,
                     onClick = {
                         errorMessage = null
                         infoMessage = null
@@ -536,16 +590,15 @@ fun AuthScreen(
 
             Spacer(Modifier.height(14.dp))
 
-            // Discreet Demo Preview option for users without a Gmail account on the emulator
             TextButton(
-                onClick = onEnterDemoMode,
+                onClick = { if (onBack != null) onBack() else onEnterDemoMode() },
                 enabled = !isLoading,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("explore_demo_mode_button")
             ) {
                 Text(
-                    text = "Explore Demo Preview (No Login)",
+                    text = strings.authExplorePreview,
                     style = MaterialTheme.typography.labelLarge,
                     color = AuthPlaceholder,
                     maxLines = 1,

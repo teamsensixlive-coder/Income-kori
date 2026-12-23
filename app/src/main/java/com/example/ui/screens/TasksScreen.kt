@@ -54,6 +54,7 @@ import com.example.data.model.TaskSubmission
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.KoriCard
 import com.example.ui.components.StatusBadge
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.KoriTheme
 
 @Composable
@@ -62,10 +63,13 @@ fun TasksScreen(
     submissions: List<TaskSubmission>,
     selectedCategory: String,
     isBusy: Boolean,
+    isGuestMode: Boolean = false,
+    onRequestLogin: () -> Unit = {},
     onSelectCategory: (String) -> Unit,
     onSubmitProof: (task: CatalogTask, proofNote: String, proofUrl: String) -> Unit,
     onPostMessage: (String, Boolean) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     val uriHandler = LocalUriHandler.current
     var showSubmissionsOnly by remember { mutableStateOf(false) }
     var activeTaskForProof by remember { mutableStateOf<CatalogTask?>(null) }
@@ -85,12 +89,12 @@ fun TasksScreen(
         item {
             Column {
                 Text(
-                    text = "Tasks Marketplace",
+                    text = strings.tasksTitle,
                     style = MaterialTheme.typography.headlineLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Complete verified tasks and submit proof for admin approval.",
+                    text = strings.tasksSubtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = KoriTheme.colors.textSecondary
                 )
@@ -106,7 +110,7 @@ fun TasksScreen(
             ) {
                 Row(modifier = Modifier.padding(4.dp)) {
                     SegmentTab(
-                        label = "Available (${tasks.size})",
+                        label = strings.availableTabFormat.format(tasks.size),
                         selected = !showSubmissionsOnly,
                         onClick = { showSubmissionsOnly = false },
                         modifier = Modifier
@@ -114,7 +118,7 @@ fun TasksScreen(
                             .testTag("tasks_available_tab")
                     )
                     SegmentTab(
-                        label = "Submitted (${submissions.size})",
+                        label = strings.submittedTabFormat.format(submissions.size),
                         selected = showSubmissionsOnly,
                         onClick = { showSubmissionsOnly = true },
                         modifier = Modifier
@@ -150,8 +154,8 @@ fun TasksScreen(
             if (filteredTasks.isEmpty()) {
                 item {
                     EmptyStateCard(
-                        title = "No tasks in $selectedCategory",
-                        subtitle = "Try another category or check back later for new offers.",
+                        title = strings.noTasksTitle,
+                        subtitle = strings.noTasksSubtitle,
                         icon = Icons.Rounded.AssignmentTurnedIn
                     )
                 }
@@ -170,10 +174,12 @@ fun TasksScreen(
                                     onPostMessage("Could not open task link on this device.", true)
                                 }
                             } else {
-                                onPostMessage("Follow the requirements below and tap Submit Proof.", false)
+                                onPostMessage(strings.requirements, false)
                             }
                         },
-                        onSubmitProof = { activeTaskForProof = task }
+                        onSubmitProof = {
+                            if (isGuestMode) onRequestLogin() else activeTaskForProof = task
+                        }
                     )
                 }
             }
@@ -181,8 +187,8 @@ fun TasksScreen(
             if (submissions.isEmpty()) {
                 item {
                     EmptyStateCard(
-                        title = "No submissions yet",
-                        subtitle = "Start a task and submit proof to track Pending, Approved, or Rejected reviews here.",
+                        title = strings.noSubmissionsTitle,
+                        subtitle = strings.noSubmissionsSubtitle,
                         icon = Icons.Rounded.UploadFile
                     )
                 }
@@ -213,21 +219,21 @@ fun TasksScreen(
                         }
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = "Proof: ${sub.proofNote}",
+                            text = "${strings.proofLabelPrefix} ${sub.proofNote}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         if (sub.adminNote.isNotBlank()) {
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "Admin note: ${sub.adminNote}",
+                                text = "${strings.adminNotePrefix} ${sub.adminNote}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = KoriTheme.colors.info
                             )
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "Reward: ${AppDefaults.formatCurrency(sub.rewardAmount)}",
+                            text = "${strings.rewardLabelPrefix} ${AppDefaults.formatCurrency(sub.rewardAmount)}",
                             style = MaterialTheme.typography.labelLarge,
                             color = KoriTheme.colors.success,
                             fontWeight = FontWeight.Bold
@@ -286,6 +292,7 @@ private fun TaskItemCard(
     onStartTask: () -> Unit,
     onSubmitProof: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     KoriCard(contentPadding = 16.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -336,7 +343,7 @@ private fun TaskItemCard(
         ) {
             Column(modifier = Modifier.padding(10.dp)) {
                 Text(
-                    text = "Requirements",
+                    text = strings.requirements,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -366,7 +373,7 @@ private fun TaskItemCard(
                 )
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    text = "~${task.estimatedMinutes} min • ${if (task.requiresManualReview) "Manual review" else "Auto check"}",
+                    text = "~${task.estimatedMinutes} ${strings.minutesShort} • ${if (task.requiresManualReview) strings.manualReview else strings.autoCheck}",
                     style = MaterialTheme.typography.bodySmall,
                     color = KoriTheme.colors.textTertiary,
                     maxLines = 1,
@@ -398,7 +405,7 @@ private fun TaskItemCard(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "Start",
+                    text = strings.start,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
@@ -415,7 +422,7 @@ private fun TaskItemCard(
                     .testTag("submit_proof_${task.id}")
             ) {
                 Text(
-                    text = if (submission?.status == "APPROVED") "Approved" else "Submit Proof",
+                    text = if (submission?.status == "APPROVED") strings.approved else strings.submitProof,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
@@ -431,6 +438,7 @@ private fun TaskProofDialog(
     onDismiss: () -> Unit,
     onSubmit: (proofNote: String, proofUrl: String) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     var proofNote by remember { mutableStateOf("") }
     var proofUrl by remember { mutableStateOf("") }
     val urlError = proofUrl.isNotBlank() &&
@@ -438,7 +446,7 @@ private fun TaskProofDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Submit Proof") },
+        title = { Text(strings.submitProof) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
@@ -454,19 +462,19 @@ private fun TaskProofDialog(
                 OutlinedTextField(
                     value = proofNote,
                     onValueChange = { if (it.length <= 500) proofNote = it },
-                    label = { Text("Proof details (required)") },
-                    placeholder = { Text("Username, confirmation code, or summary...") },
+                    label = { Text(strings.proofDetailsLabel) },
+                    placeholder = { Text(strings.proofDetailsHint) },
                     minLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = proofUrl,
                     onValueChange = { if (it.length <= 500) proofUrl = it },
-                    label = { Text("Screenshot link (optional)") },
+                    label = { Text(strings.screenshotLinkLabel) },
                     placeholder = { Text("https://...") },
                     isError = urlError,
                     supportingText = if (urlError) {
-                        { Text("Link must start with https:// or http://") }
+                        { Text(strings.screenshotLinkError) }
                     } else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -479,7 +487,7 @@ private fun TaskProofDialog(
                 enabled = proofNote.trim().length >= 5 && !urlError,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("Submit")
+                Text(strings.submit)
             }
         },
         dismissButton = {
@@ -487,7 +495,7 @@ private fun TaskProofDialog(
                 onClick = onDismiss,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("Cancel")
+                Text(strings.cancel)
             }
         }
     )

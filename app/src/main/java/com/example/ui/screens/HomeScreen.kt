@@ -69,6 +69,7 @@ import com.example.data.model.TaskSubmission
 import com.example.data.model.TransactionRecord
 import com.example.data.model.UserProfile
 import com.example.data.model.WalletSummary
+import com.example.data.prefs.AppLanguage
 import com.example.ui.components.BrandingImage
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.KoriCard
@@ -76,6 +77,9 @@ import com.example.ui.components.MetricPill
 import com.example.ui.components.ProfileAvatar
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusBadge
+import com.example.ui.i18n.LanguageTogglePill
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.KoriTheme
 
 private data class HomeActivityItem(
@@ -99,6 +103,10 @@ fun HomeScreen(
     unreadNotificationsCount: Int,
     homeHeroBanner: String = "",
     isBusy: Boolean,
+    isGuestMode: Boolean = false,
+    language: AppLanguage = LocalAppLanguage.current,
+    onChangeLanguage: ((AppLanguage) -> Unit)? = null,
+    onRequestLogin: () -> Unit = {},
     onClaimDailyCheckin: (dayNumber: Int, rewardAmount: Double) -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenReferral: () -> Unit,
@@ -107,8 +115,13 @@ fun HomeScreen(
     onNavigateWallet: () -> Unit,
     onNavigateProfile: () -> Unit,
 ) {
-    val displayName = profile?.fullName?.takeIf { it.isNotBlank() } ?: "Member"
-    val firstName = displayName.substringBefore(" ")
+    val strings = LocalAppStrings.current
+    val displayName = if (isGuestMode) {
+        strings.appName
+    } else {
+        profile?.fullName?.takeIf { it.isNotBlank() } ?: strings.memberFallbackName
+    }
+    val firstName = if (isGuestMode) strings.appName else displayName.substringBefore(" ")
     val todayKey = AppDefaults.todayDateKey()
     val todayCheckinClaim = rewardClaims.firstOrNull {
         it.claimType == "CHECKIN" && it.claimDateKey == todayKey
@@ -179,7 +192,7 @@ fun HomeScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Header Row
+        // Header Row (compact & safe on 360dp narrow screens)
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -188,68 +201,138 @@ fun HomeScreen(
                 ProfileAvatar(
                     photoUrl = profile?.photoUrl,
                     displayName = displayName,
-                    size = 48.dp,
+                    size = 44.dp,
                     modifier = Modifier
                         .clickable(onClick = onNavigateProfile)
                         .testTag("home_avatar_button")
                 )
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Welcome back,",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = KoriTheme.colors.textSecondary
+                        text = if (isGuestMode) strings.guestMode else strings.welcomeBack,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KoriTheme.colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = firstName,
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onBackground,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        if (profile?.verificationStatus == "VERIFIED") {
-                            Spacer(Modifier.width(6.dp))
+                        if (!isGuestMode && profile?.verificationStatus == "VERIFIED") {
+                            Spacer(Modifier.width(4.dp))
                             Icon(
                                 imageVector = Icons.Rounded.VerifiedUser,
                                 contentDescription = "Verified account",
                                 tint = KoriTheme.colors.success,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(15.dp)
                             )
                         }
                     }
                 }
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 1.dp,
-                ) {
-                    IconButton(
-                        onClick = onOpenNotifications,
-                        modifier = Modifier.testTag("home_notifications_button")
+                if (onChangeLanguage != null) {
+                    Spacer(Modifier.width(6.dp))
+                    LanguageTogglePill(
+                        language = language,
+                        onToggle = onChangeLanguage
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                if (isGuestMode) {
+                    Button(
+                        onClick = onRequestLogin,
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("home_login_button")
                     ) {
-                        BadgedBox(
-                            badge = {
-                                if (unreadNotificationsCount > 0) {
-                                    Badge(
-                                        containerColor = KoriTheme.colors.danger,
-                                        contentColor = Color.White
-                                    ) {
-                                        Text(
-                                            text = if (unreadNotificationsCount > 9) "9+" else unreadNotificationsCount.toString()
-                                        )
+                        Text(
+                            text = strings.login,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                } else {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 1.dp,
+                    ) {
+                        IconButton(
+                            onClick = onOpenNotifications,
+                            modifier = Modifier.testTag("home_notifications_button")
+                        ) {
+                            BadgedBox(
+                                badge = {
+                                    if (unreadNotificationsCount > 0) {
+                                        Badge(
+                                            containerColor = KoriTheme.colors.danger,
+                                            contentColor = Color.White
+                                        ) {
+                                            Text(
+                                                text = if (unreadNotificationsCount > 9) "9+" else unreadNotificationsCount.toString()
+                                            )
+                                        }
                                     }
                                 }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Notifications,
+                                    contentDescription = strings.notificationsMenu,
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
                             }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Notifications,
-                                contentDescription = "Notifications",
-                                tint = MaterialTheme.colorScheme.onSurface
+                        }
+                    }
+                }
+            }
+        }
+
+        // Guest Browsing Banner
+        if (isGuestMode) {
+            item {
+                KoriCard(
+                    contentPadding = 14.dp,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                    onClick = onRequestLogin
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.guestBannerTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = strings.guestBannerSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = KoriTheme.colors.textSecondary
                             )
                         }
+                        Spacer(Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = strings.login,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }
@@ -289,7 +372,7 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Available Balance",
+                            text = strings.availableBalance,
                             style = MaterialTheme.typography.labelMedium,
                             color = Color(0xFFE3DCFF),
                             maxLines = 1,
@@ -313,7 +396,7 @@ fun HomeScreen(
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Text(
-                                    text = "Pending ${AppDefaults.formatCurrency(displayPending)}",
+                                    text = "${strings.pendingLabel} ${AppDefaults.formatCurrency(displayPending)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color.White,
                                     maxLines = 1,
@@ -331,7 +414,7 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Today's earnings: ${AppDefaults.formatCurrency(wallet.todayEarned)}",
+                        text = "${strings.todaysEarnings}: ${AppDefaults.formatCurrency(wallet.todayEarned)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFFD6CCFF)
                     )
@@ -341,7 +424,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         HeroQuickButton(
-                            label = "Withdraw",
+                            label = strings.withdrawBtn,
                             icon = Icons.Rounded.AccountBalanceWallet,
                             onClick = onNavigateWallet,
                             primary = true,
@@ -350,7 +433,7 @@ fun HomeScreen(
                                 .testTag("home_withdraw_cta")
                         )
                         HeroQuickButton(
-                            label = "Watch Ads",
+                            label = strings.watchAdsBtn,
                             icon = Icons.Rounded.PlayCircle,
                             onClick = onNavigateEarn,
                             primary = false,
@@ -416,7 +499,7 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 MetricPill(
-                    label = "Lifetime Earned",
+                    label = strings.lifetimeEarned,
                     value = AppDefaults.formatCurrency(wallet.totalEarned),
                     icon = Icons.Rounded.TrendingUp,
                     accent = KoriTheme.colors.success,
@@ -424,7 +507,7 @@ fun HomeScreen(
                     modifier = Modifier.weight(1f)
                 )
                 MetricPill(
-                    label = "Tasks Done",
+                    label = strings.completedTasks,
                     value = completedTasks.toString(),
                     icon = Icons.Rounded.AssignmentTurnedIn,
                     accent = MaterialTheme.colorScheme.primary,
@@ -444,14 +527,17 @@ fun HomeScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Daily Earning Goal",
+                            text = strings.dailyGoal,
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${AppDefaults.formatCurrency(wallet.todayEarned)} of ${AppDefaults.formatCurrency(dailyGoal)} verified today",
+                            text = strings.verifiedTodayFormat.format(
+                                AppDefaults.formatCurrency(wallet.todayEarned),
+                                AppDefaults.formatCurrency(dailyGoal)
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = KoriTheme.colors.textSecondary,
                             maxLines = 1,
@@ -475,7 +561,7 @@ fun HomeScreen(
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                text = "${wallet.checkinStreak}d streak",
+                                text = strings.streakShortFormat.format(wallet.checkinStreak.toInt()),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = KoriTheme.colors.warning,
                                 fontWeight = FontWeight.Bold
@@ -521,15 +607,15 @@ fun HomeScreen(
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Day $streakDay Check-in Reward",
+                                text = strings.dayCheckinRewardFormat.format(streakDay),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = if (todayCheckinClaim != null) {
-                                    "Submitted today (${todayCheckinClaim.status})"
+                                    strings.submittedTodayFormat.format(todayCheckinClaim.status)
                                 } else {
-                                    "Claim ${AppDefaults.formatCurrency(todayCheckinReward)} daily bonus"
+                                    strings.claimDailyBonusFormat.format(AppDefaults.formatCurrency(todayCheckinReward))
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = KoriTheme.colors.textSecondary
@@ -551,7 +637,7 @@ fun HomeScreen(
                                 .testTag("home_checkin_button")
                         ) {
                             Text(
-                                text = if (todayCheckinClaim != null) "Claimed" else "Claim",
+                                text = if (todayCheckinClaim != null) strings.claimedToday else strings.claimNow,
                                 style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1,
                                 softWrap = false
@@ -612,7 +698,7 @@ fun HomeScreen(
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                text = "REFERRAL BONUS",
+                                text = strings.referralBonusBadge,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White
                             )
@@ -620,7 +706,7 @@ fun HomeScreen(
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Invite Friends,\nEarn ${AppDefaults.formatCurrency(AppDefaults.REFERRAL_BONUS_AMOUNT)} each",
+                        text = strings.inviteFriendsRewardFormat.format(AppDefaults.formatCurrency(AppDefaults.REFERRAL_BONUS_AMOUNT)),
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White,
                         fontWeight = FontWeight.Bold
@@ -628,7 +714,7 @@ fun HomeScreen(
                     Spacer(Modifier.height(4.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "Share code",
+                            text = strings.shareCodeBtn,
                             style = MaterialTheme.typography.labelMedium,
                             color = Color(0xFFEDE8FF)
                         )
@@ -646,7 +732,7 @@ fun HomeScreen(
 
         // Featured Opportunities
         item {
-            SectionHeader(title = "Featured Opportunities")
+            SectionHeader(title = strings.quickEarn)
             Spacer(Modifier.height(8.dp))
             androidx.compose.foundation.lazy.LazyRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -654,9 +740,9 @@ fun HomeScreen(
             ) {
                 item {
                     OpportunityCard(
-                        title = "Watch Ads",
-                        subtitle = "Up to 10/day",
-                        reward = "+${AppDefaults.formatCurrency(2.0)} / ad",
+                        title = strings.watchAdsBtn,
+                        subtitle = strings.watchAdsSubtitle,
+                        reward = "+${AppDefaults.formatCurrency(2.0)} ${strings.perAdSuffix}",
                         icon = Icons.Rounded.PlayCircle,
                         tint = MaterialTheme.colorScheme.primary,
                         onClick = onNavigateEarn,
@@ -665,9 +751,9 @@ fun HomeScreen(
                 }
                 item {
                     OpportunityCard(
-                        title = "Surveys",
-                        subtitle = "3-6 min panels",
-                        reward = "Up to ${AppDefaults.formatCurrency(30.0)}",
+                        title = strings.surveysLabel,
+                        subtitle = strings.surveysSubtitle,
+                        reward = "${strings.upToPrefix} ${AppDefaults.formatCurrency(30.0)}",
                         icon = Icons.Rounded.Quiz,
                         tint = KoriTheme.colors.success,
                         onClick = onNavigateEarn,
@@ -676,9 +762,9 @@ fun HomeScreen(
                 }
                 item {
                     OpportunityCard(
-                        title = "Tasks",
-                        subtitle = "Verified proof",
-                        reward = "Up to ${AppDefaults.formatCurrency(45.0)}",
+                        title = strings.navTasks,
+                        subtitle = strings.tasksSubtitleShort,
+                        reward = "${strings.upToPrefix} ${AppDefaults.formatCurrency(45.0)}",
                         icon = Icons.Rounded.AssignmentTurnedIn,
                         tint = KoriTheme.colors.warning,
                         onClick = onNavigateTasks,
@@ -691,8 +777,8 @@ fun HomeScreen(
         // Recent Activity
         item {
             SectionHeader(
-                title = "Recent Activity",
-                actionLabel = "View Wallet",
+                title = strings.recentActivity,
+                actionLabel = strings.viewWallet,
                 onAction = onNavigateWallet
             )
         }
@@ -700,8 +786,8 @@ fun HomeScreen(
         if (recentActivity.isEmpty()) {
             item {
                 EmptyStateCard(
-                    title = "No earning activity yet",
-                    subtitle = "Claim today's check-in, complete a task, or answer a survey to start tracking your verified rewards."
+                    title = strings.noActivityYet,
+                    subtitle = strings.noActivitySubtitle
                 )
             }
         } else {

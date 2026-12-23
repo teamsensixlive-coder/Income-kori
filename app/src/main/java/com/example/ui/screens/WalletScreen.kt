@@ -56,6 +56,7 @@ import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.GradientActionButton
 import com.example.ui.components.KoriCard
 import com.example.ui.components.StatusBadge
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.KoriTheme
 
 @Composable
@@ -65,6 +66,8 @@ fun WalletScreen(
     withdrawals: List<WithdrawalRequest>,
     transactions: List<TransactionRecord>,
     isBusy: Boolean,
+    isGuestMode: Boolean = false,
+    onRequestLogin: () -> Unit = {},
     onSubmitWithdrawal: (
         method: String,
         paymentNumber: String,
@@ -73,6 +76,7 @@ fun WalletScreen(
         note: String,
     ) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     var selectedMethod by remember { mutableStateOf(WithdrawalMethod.BKASH) }
     var paymentNumber by remember(profile?.phone) { mutableStateOf(profile?.phone.orEmpty()) }
     var amountText by remember { mutableStateOf("") }
@@ -95,12 +99,12 @@ fun WalletScreen(
         item {
             Column {
                 Text(
-                    text = "Wallet & Payouts",
+                    text = strings.walletTitle,
                     style = MaterialTheme.typography.headlineLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Withdraw verified earnings securely via bKash, Nagad, or Rocket.",
+                    text = strings.walletSubtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = KoriTheme.colors.textSecondary
                 )
@@ -127,7 +131,7 @@ fun WalletScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Available Balance",
+                            text = strings.availableBalance,
                             style = MaterialTheme.typography.labelMedium,
                             color = Color(0xFFE3DCFF)
                         )
@@ -147,7 +151,7 @@ fun WalletScreen(
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Text(
-                                    text = "Server-locked",
+                                    text = strings.serverLocked,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color.White
                                 )
@@ -167,17 +171,17 @@ fun WalletScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         WalletStatChip(
-                            label = "Pending",
+                            label = strings.pendingLabel,
                             value = AppDefaults.formatCurrency(wallet.pendingBalance),
                             modifier = Modifier.weight(1f)
                         )
                         WalletStatChip(
-                            label = "Earned",
+                            label = strings.earnedShort,
                             value = AppDefaults.formatCurrency(wallet.totalEarned),
                             modifier = Modifier.weight(1f)
                         )
                         WalletStatChip(
-                            label = "Withdrawn",
+                            label = strings.withdrawnShort,
                             value = AppDefaults.formatCurrency(wallet.totalWithdrawn),
                             modifier = Modifier.weight(1f)
                         )
@@ -190,19 +194,19 @@ fun WalletScreen(
         item {
             KoriCard(contentPadding = 18.dp) {
                 Text(
-                    text = "Request Withdrawal",
+                    text = strings.requestWithdrawal,
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Minimum payout: ${AppDefaults.formatCurrency(AppDefaults.MIN_WITHDRAWAL_AMOUNT)}. Requests are reviewed before payout.",
+                    text = strings.minWithdrawalHintFormat.format(AppDefaults.formatCurrency(AppDefaults.MIN_WITHDRAWAL_AMOUNT)),
                     style = MaterialTheme.typography.bodySmall,
                     color = KoriTheme.colors.textSecondary
                 )
                 Spacer(Modifier.height(14.dp))
 
                 Text(
-                    text = "Select Payment Method",
+                    text = strings.selectMethod,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -255,13 +259,13 @@ fun WalletScreen(
                 OutlinedTextField(
                     value = paymentNumber,
                     onValueChange = { if (it.length <= 11 && it.all(Char::isDigit)) paymentNumber = it },
-                    label = { Text("${selectedMethod.label} Account Number") },
+                    label = { Text(strings.accountNumberFormat.format(selectedMethod.label)) },
                     placeholder = { Text("017XXXXXXXX") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     singleLine = true,
                     isError = paymentNumber.isNotEmpty() && !phoneValid,
                     supportingText = if (paymentNumber.isNotEmpty() && !phoneValid) {
-                        { Text("Enter valid 11-digit BD number starting with 01") }
+                        { Text(strings.phoneErrorMsg) }
                     } else null,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -276,7 +280,7 @@ fun WalletScreen(
                             amountText = input
                         }
                     },
-                    label = { Text("Amount (${AppDefaults.CURRENCY_SYMBOL})") },
+                    label = { Text("${strings.amountLabel} (${AppDefaults.CURRENCY_SYMBOL})") },
                     placeholder = { Text("100") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
@@ -284,10 +288,10 @@ fun WalletScreen(
                     supportingText = {
                         when {
                             amountText.isNotEmpty() && parsedAmount < AppDefaults.MIN_WITHDRAWAL_AMOUNT ->
-                                Text("Minimum withdrawal is ${AppDefaults.formatCurrency(AppDefaults.MIN_WITHDRAWAL_AMOUNT)}")
+                                Text(strings.amountMinErrorFormat.format(AppDefaults.formatCurrency(AppDefaults.MIN_WITHDRAWAL_AMOUNT)))
                             amountText.isNotEmpty() && parsedAmount > wallet.availableBalance ->
-                                Text("Exceeds verified available balance (${AppDefaults.formatCurrency(wallet.availableBalance)})")
-                            else -> Text("Quick select below")
+                                Text(strings.amountExceedsErrorFormat.format(AppDefaults.formatCurrency(wallet.availableBalance)))
+                            else -> Text(strings.quickSelectBelow)
                         }
                     },
                     modifier = Modifier
@@ -333,27 +337,31 @@ fun WalletScreen(
                 OutlinedTextField(
                     value = noteText,
                     onValueChange = { if (it.length <= 200) noteText = it },
-                    label = { Text("Optional Note") },
-                    placeholder = { Text("Personal or Agent account note") },
+                    label = { Text(strings.optionalNoteLabel) },
+                    placeholder = { Text(strings.optionalNoteHint) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 Spacer(Modifier.height(16.dp))
                 GradientActionButton(
-                    text = "Submit ${selectedMethod.label} Request",
+                    text = if (isGuestMode) strings.login else strings.submitMethodRequestFormat.format(selectedMethod.label),
                     onClick = {
-                        onSubmitWithdrawal(
-                            selectedMethod.label,
-                            paymentNumber.trim(),
-                            parsedAmount,
-                            wallet.availableBalance,
-                            noteText.trim()
-                        )
-                        amountText = ""
-                        noteText = ""
+                        if (isGuestMode) {
+                            onRequestLogin()
+                        } else {
+                            onSubmitWithdrawal(
+                                selectedMethod.label,
+                                paymentNumber.trim(),
+                                parsedAmount,
+                                wallet.availableBalance,
+                                noteText.trim()
+                            )
+                            amountText = ""
+                            noteText = ""
+                        }
                     },
-                    enabled = phoneValid && amountValid && !isBusy,
+                    enabled = if (isGuestMode) true else (phoneValid && amountValid && !isBusy),
                     loading = isBusy,
                     icon = Icons.Rounded.Payments,
                     modifier = Modifier.testTag("wallet_submit_withdrawal")
@@ -370,13 +378,13 @@ fun WalletScreen(
             ) {
                 Row(modifier = Modifier.padding(4.dp)) {
                     HistoryTab(
-                        label = "Withdrawals (${withdrawals.size})",
+                        label = strings.withdrawalsTabFormat.format(withdrawals.size),
                         selected = !showTransactionsTab,
                         onClick = { showTransactionsTab = false },
                         modifier = Modifier.weight(1f)
                     )
                     HistoryTab(
-                        label = "Ledger (${transactions.size})",
+                        label = strings.ledgerTabFormat.format(transactions.size),
                         selected = showTransactionsTab,
                         onClick = { showTransactionsTab = true },
                         modifier = Modifier.weight(1f)
@@ -389,8 +397,8 @@ fun WalletScreen(
             if (withdrawals.isEmpty()) {
                 item {
                     EmptyStateCard(
-                        title = "No withdrawal requests yet",
-                        subtitle = "Your bKash, Nagad, and Rocket payout requests will appear here with Pending, Approved, Rejected, or Paid status.",
+                        title = strings.noWithdrawalsTitle,
+                        subtitle = strings.noWithdrawalsSubtitle,
                         icon = Icons.Rounded.AccountBalanceWallet
                     )
                 }
@@ -456,8 +464,8 @@ fun WalletScreen(
             if (transactions.isEmpty()) {
                 item {
                     EmptyStateCard(
-                        title = "No verified ledger entries",
-                        subtitle = "Server-approved rewards, bonuses, and payouts appear automatically in this read-only ledger.",
+                        title = strings.noLedgerTitle,
+                        subtitle = strings.noLedgerSubtitle,
                         icon = Icons.Rounded.ReceiptLong
                     )
                 }

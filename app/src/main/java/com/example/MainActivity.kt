@@ -36,6 +36,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -81,13 +82,19 @@ import com.example.data.model.TransactionRecord
 import com.example.data.model.UserProfile
 import com.example.data.model.WalletSummary
 import com.example.data.model.WithdrawalRequest
+import com.example.data.prefs.AppLanguage
 import com.example.data.prefs.BrandingPreferences
+import com.example.data.prefs.LanguagePreferences
 import com.example.data.prefs.ThemeMode
 import com.example.data.prefs.ThemePreferences
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.LocalAppStrings
+import com.example.ui.i18n.stringsFor
 import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.DemoIncomeKoriApp
 import com.example.ui.screens.EarnScreen
+import com.example.ui.screens.GuestIncomeKoriApp
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.ProfileScreen
@@ -115,9 +122,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val themePrefs = ThemePreferences(applicationContext)
         val brandingPrefs = BrandingPreferences(applicationContext)
+        val languagePrefs = LanguagePreferences(applicationContext)
         setContent {
             val themeMode by themePrefs.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
             val cachedBranding by brandingPrefs.branding.collectAsStateWithLifecycle(initialValue = AppBranding())
+            val language by languagePrefs.language.collectAsStateWithLifecycle(initialValue = AppLanguage.ENGLISH)
             val systemDark = isSystemInDarkTheme()
             val useDark = when (themeMode) {
                 ThemeMode.SYSTEM -> systemDark
@@ -125,25 +134,35 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.DARK -> true
             }
             val scope = rememberCoroutineScope()
+            val appStrings = stringsFor(language)
 
-            IncomeKoriTheme(darkTheme = useDark) {
-                AppRoot(
-                    themeMode = themeMode,
-                    useDark = useDark,
-                    cachedBranding = cachedBranding,
-                    onPersistBranding = { updated ->
-                        scope.launch { brandingPrefs.saveBranding(updated) }
-                    },
-                    onUpdateSystemBars = { darkBars ->
-                        WindowCompat.getInsetsController(window, window.decorView).apply {
-                            isAppearanceLightStatusBars = !darkBars
-                            isAppearanceLightNavigationBars = !darkBars
+            CompositionLocalProvider(
+                LocalAppLanguage provides language,
+                LocalAppStrings provides appStrings
+            ) {
+                IncomeKoriTheme(darkTheme = useDark) {
+                    AppRoot(
+                        themeMode = themeMode,
+                        language = language,
+                        useDark = useDark,
+                        cachedBranding = cachedBranding,
+                        onPersistBranding = { updated ->
+                            scope.launch { brandingPrefs.saveBranding(updated) }
+                        },
+                        onUpdateSystemBars = { darkBars ->
+                            WindowCompat.getInsetsController(window, window.decorView).apply {
+                                isAppearanceLightStatusBars = !darkBars
+                                isAppearanceLightNavigationBars = !darkBars
+                            }
+                        },
+                        onChangeTheme = { mode ->
+                            scope.launch { themePrefs.setThemeMode(mode) }
+                        },
+                        onChangeLanguage = { lang ->
+                            scope.launch { languagePrefs.setLanguage(lang) }
                         }
-                    },
-                    onChangeTheme = { mode ->
-                        scope.launch { themePrefs.setThemeMode(mode) }
-                    }
-                )
+                    )
+                }
             }
         }
     }
@@ -168,15 +187,18 @@ private val mainTabs = listOf(
 @Composable
 private fun AppRoot(
     themeMode: ThemeMode,
+    language: AppLanguage,
     useDark: Boolean,
     cachedBranding: AppBranding,
     onPersistBranding: (AppBranding) -> Unit,
     onUpdateSystemBars: (Boolean) -> Unit,
     onChangeTheme: (ThemeMode) -> Unit,
+    onChangeLanguage: (AppLanguage) -> Unit,
 ) {
     val context = LocalContext.current
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var isDemoMode by remember { mutableStateOf(false) }
+    var showLogin by remember { mutableStateOf(false) }
     var remoteBranding by remember { mutableStateOf<AppBranding?>(null) }
 
     LaunchedEffect(Unit) {
@@ -215,6 +237,7 @@ private fun AppRoot(
             currentUser = auth.currentUser
             if (auth.currentUser != null) {
                 isDemoMode = false
+                showLogin = false
             }
         }
         Firebase.auth.addAuthStateListener(listener)
@@ -225,8 +248,9 @@ private fun AppRoot(
 
     val modeKey = when {
         currentUser != null -> "auth_${currentUser!!.uid}"
+        showLogin -> "login"
         isDemoMode -> "demo"
-        else -> "login"
+        else -> "guest"
     }
     val isDarkBars = if (modeKey == "login") true else useDark
     LaunchedEffect(isDarkBars) {
@@ -238,23 +262,44 @@ private fun AppRoot(
             activeMode == "login" -> {
                 AuthScreen(
                     branding = effectiveBranding,
+                    language = language,
+                    onChangeLanguage = onChangeLanguage,
+                    onBack = { showLogin = false },
                     onAuthSuccess = {
+                        showLogin = false
                         isDemoMode = false
                         currentUser = Firebase.auth.currentUser
                     },
-                    onEnterDemoMode = { isDemoMode = true }
+                    onEnterDemoMode = {
+                        showLogin = false
+                        isDemoMode = false
+                    }
                 )
             }
             activeMode == "demo" -> {
                 DemoIncomeKoriApp(
                     themeMode = themeMode,
+                    language = language,
                     branding = effectiveBranding,
                     onSaveBranding = { updated ->
                         remoteBranding = updated
                         onPersistBranding(updated)
                     },
                     onChangeTheme = onChangeTheme,
-                    onExitDemo = { isDemoMode = false }
+                    onChangeLanguage = onChangeLanguage,
+                    onExitDemo = {
+                        isDemoMode = false
+                        showLogin = true
+                    }
+                )
+            }
+            activeMode == "guest" -> {
+                GuestIncomeKoriApp(
+                    themeMode = themeMode,
+                    branding = effectiveBranding,
+                    onChangeTheme = onChangeTheme,
+                    onChangeLanguage = onChangeLanguage,
+                    onRequestLogin = { showLogin = true }
                 )
             }
             else -> {
@@ -263,12 +308,14 @@ private fun AppRoot(
                     AuthenticatedIncomeKoriApp(
                         currentUserId = uid,
                         themeMode = themeMode,
+                        language = language,
                         branding = effectiveBranding,
                         onPersistBranding = { updated ->
                             remoteBranding = updated
                             onPersistBranding(updated)
                         },
-                        onChangeTheme = onChangeTheme
+                        onChangeTheme = onChangeTheme,
+                        onChangeLanguage = onChangeLanguage
                     )
                 }
             }
@@ -280,10 +327,13 @@ private fun AppRoot(
 private fun AuthenticatedIncomeKoriApp(
     currentUserId: String,
     themeMode: ThemeMode,
+    language: AppLanguage,
     branding: AppBranding,
     onPersistBranding: (AppBranding) -> Unit,
     onChangeTheme: (ThemeMode) -> Unit,
+    onChangeLanguage: (AppLanguage) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
@@ -375,7 +425,16 @@ private fun AuthenticatedIncomeKoriApp(
                         containerColor = MaterialTheme.colorScheme.surface,
                         tonalElevation = 0.dp
                     ) {
-                        mainTabs.forEach { tab ->
+                        val localizedTabs = remember(strings) {
+                            listOf(
+                                BottomNavTab(AppRoutes.ROUTE_HOME, strings.navHome, Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
+                                BottomNavTab(AppRoutes.ROUTE_EARN, strings.navEarn, Icons.Rounded.MonetizationOn, Icons.Outlined.MonetizationOn, "nav_earn"),
+                                BottomNavTab(AppRoutes.ROUTE_TASKS, strings.navTasks, Icons.Rounded.AssignmentTurnedIn, Icons.Outlined.AssignmentTurnedIn, "nav_tasks"),
+                                BottomNavTab(AppRoutes.ROUTE_WALLET, strings.navWallet, Icons.Rounded.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet, "nav_wallet"),
+                                BottomNavTab(AppRoutes.ROUTE_PROFILE, strings.navProfile, Icons.Rounded.Person, Icons.Outlined.Person, "nav_profile"),
+                            )
+                        }
+                        localizedTabs.forEach { tab ->
                             val selected = currentRoute == tab.route
                             NavigationBarItem(
                                 selected = selected,
@@ -429,6 +488,8 @@ private fun AuthenticatedIncomeKoriApp(
                         unreadNotificationsCount = unreadCount,
                         homeHeroBanner = branding.homeHeroBanner,
                         isBusy = isBusy,
+                        language = language,
+                        onChangeLanguage = onChangeLanguage,
                         onClaimDailyCheckin = viewModel::claimDailyCheckin,
                         onOpenNotifications = { navController.navigate(AppRoutes.ROUTE_NOTIFICATIONS) },
                         onOpenReferral = { navController.navigate(AppRoutes.ROUTE_REFERRAL) },
@@ -475,6 +536,8 @@ private fun AuthenticatedIncomeKoriApp(
                         profile = profile,
                         themeMode = themeMode,
                         isBusy = isBusy,
+                        language = language,
+                        onChangeLanguage = onChangeLanguage,
                         onChangeTheme = onChangeTheme,
                         onUpdateProfile = viewModel::updateProfile,
                         onOpenReferral = { navController.navigate(AppRoutes.ROUTE_REFERRAL) },

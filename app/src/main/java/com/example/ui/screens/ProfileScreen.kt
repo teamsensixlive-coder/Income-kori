@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CardGiftcard
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.PrivacyTip
@@ -57,10 +59,13 @@ import androidx.compose.ui.unit.dp
 import com.example.config.AdMobConfig
 import com.example.config.AppDefaults
 import com.example.data.model.UserProfile
+import com.example.data.prefs.AppLanguage
 import com.example.data.prefs.ThemeMode
 import com.example.ui.components.KoriCard
 import com.example.ui.components.ProfileAvatar
 import com.example.ui.components.StatusBadge
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.KoriTheme
 
 @Composable
@@ -68,6 +73,10 @@ fun ProfileScreen(
     profile: UserProfile?,
     themeMode: ThemeMode,
     isBusy: Boolean,
+    isGuestMode: Boolean = false,
+    language: AppLanguage = LocalAppLanguage.current,
+    onChangeLanguage: ((AppLanguage) -> Unit)? = null,
+    onRequestLogin: () -> Unit = {},
     onChangeTheme: (ThemeMode) -> Unit,
     onUpdateProfile: (fullName: String, phone: String) -> Unit,
     onOpenReferral: () -> Unit,
@@ -76,13 +85,14 @@ fun ProfileScreen(
     showAdminEntry: Boolean = false,
     onOpenAdmin: (() -> Unit)? = null,
 ) {
+    val strings = LocalAppStrings.current
     var showEditDialog by remember { mutableStateOf(false) }
     var infoDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
     var confirmLogout by remember { mutableStateOf(false) }
 
-    val displayName = profile?.fullName?.takeIf { it.isNotBlank() } ?: "Income Kori Member"
+    val displayName = profile?.fullName?.takeIf { it.isNotBlank() } ?: strings.memberFallbackName
     val email = profile?.email?.takeIf { it.isNotBlank() } ?: "Not available"
-    val phone = profile?.phone?.takeIf { it.isNotBlank() } ?: "Add bKash/Nagad number"
+    val phone = profile?.phone?.takeIf { it.isNotBlank() } ?: strings.addPaymentNumberHint
     val createdDate = AppDefaults.formatShortDate(profile?.createdAt?.toDate()?.time)
 
     LazyColumn(
@@ -94,91 +104,201 @@ fun ProfileScreen(
     ) {
         item {
             Text(
-                text = "Profile",
+                text = strings.profileTitle,
                 style = MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.onBackground
             )
         }
 
-        // User Header Card
+        // User Header Card or Guest Login Card
         item {
-            KoriCard(contentPadding = 18.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+            if (isGuestMode) {
+                KoriCard(
+                    contentPadding = 18.dp,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
                 ) {
-                    ProfileAvatar(
-                        photoUrl = profile?.photoUrl,
-                        displayName = displayName,
-                        size = 64.dp
+                    Text(
+                        text = strings.signInCardTitle,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold
                     )
-                    Spacer(Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = strings.signInCardSubtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = KoriTheme.colors.textSecondary
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Button(
+                        onClick = onRequestLogin,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .testTag("profile_login_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Login,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
                         Text(
-                            text = displayName,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            text = "${strings.login} / ${strings.register}",
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
-                        Text(
-                            text = email,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = KoriTheme.colors.textSecondary
+                    }
+                }
+            } else {
+                KoriCard(contentPadding = 18.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ProfileAvatar(
+                            photoUrl = profile?.photoUrl,
+                            displayName = displayName,
+                            size = 64.dp
                         )
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = displayName,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = email,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = KoriTheme.colors.textSecondary
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                StatusBadge(status = profile?.verificationStatus ?: "UNVERIFIED")
+                                Text(
+                                    text = strings.joinedFormat.format(createdDate),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = KoriTheme.colors.textTertiary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            StatusBadge(status = profile?.verificationStatus ?: "UNVERIFIED")
-                            Text(
-                                text = "Joined $createdDate",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = KoriTheme.colors.textTertiary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                            Icon(
+                                imageVector = Icons.Rounded.Phone,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
                             )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = phone,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = { showEditDialog = true },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("profile_edit_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(strings.edit)
+                            }
                         }
                     }
                 }
-                Spacer(Modifier.height(14.dp))
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+            }
+        }
+
+        // App Language Card (English / বাংলা)
+        if (onChangeLanguage != null) {
+            item {
+                KoriCard(contentPadding = 16.dp) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = Icons.Rounded.Phone,
+                            imageVector = Icons.Rounded.Language,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = phone,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(
-                            onClick = { showEditDialog = true },
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("profile_edit_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Edit,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.languageLabel,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
-                            Spacer(Modifier.width(4.dp))
-                            Text("Edit")
+                            Text(
+                                text = strings.languageSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = KoriTheme.colors.textSecondary
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            AppLanguage.entries.forEach { option ->
+                                val selected = language == option
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { onChangeLanguage(option) }
+                                        .testTag("profile_lang_${option.code}"),
+                                    color = if (selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant,
+                                    shape = RoundedCornerShape(10.dp),
+                                    tonalElevation = if (selected) 1.dp else 0.dp
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = option.fullLabel,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else KoriTheme.colors.textSecondary,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -197,7 +317,7 @@ fun ProfileScreen(
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        text = "Appearance",
+                        text = strings.themeLabel,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -216,6 +336,11 @@ fun ProfileScreen(
                     ) {
                         ThemeMode.entries.forEach { mode ->
                             val selected = themeMode == mode
+                            val label = when (mode) {
+                                ThemeMode.SYSTEM -> strings.themeSystem
+                                ThemeMode.LIGHT -> strings.themeLight
+                                ThemeMode.DARK -> strings.themeDark
+                            }
                             Surface(
                                 modifier = Modifier
                                     .weight(1f)
@@ -228,7 +353,7 @@ fun ProfileScreen(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
-                                        text = mode.name.lowercase().replaceFirstChar { it.uppercase() },
+                                        text = label,
                                         style = MaterialTheme.typography.labelLarge,
                                         color = if (selected) MaterialTheme.colorScheme.primary else KoriTheme.colors.textSecondary,
                                         maxLines = 1,
@@ -249,32 +374,32 @@ fun ProfileScreen(
                 if (showAdminEntry && onOpenAdmin != null) {
                     ProfileMenuRow(
                         icon = Icons.Rounded.AdminPanelSettings,
-                        title = "Admin Maintenance Panel",
-                        subtitle = "Approve payouts, review tasks, manage users & config",
+                        title = strings.adminConsole,
+                        subtitle = strings.adminConsoleSubtitle,
                         onClick = onOpenAdmin
                     )
                     HorizontalDivider(color = KoriTheme.colors.cardBorder, modifier = Modifier.padding(horizontal = 14.dp))
                 }
                 ProfileMenuRow(
                     icon = Icons.Rounded.CardGiftcard,
-                    title = "Referral Program",
-                    subtitle = "Code: ${profile?.referralCode ?: "Generating..."}",
+                    title = strings.referralMenu,
+                    subtitle = if (isGuestMode) strings.guestBannerTitle else "${strings.referralCodePrefix} ${profile?.referralCode ?: "..."}",
                     onClick = onOpenReferral
                 )
                 HorizontalDivider(color = KoriTheme.colors.cardBorder, modifier = Modifier.padding(horizontal = 14.dp))
                 ProfileMenuRow(
                     icon = Icons.Rounded.Notifications,
-                    title = "Notifications",
-                    subtitle = "Tasks, rewards, withdrawals & announcements",
+                    title = strings.notificationsMenu,
+                    subtitle = strings.notificationsMenuSubtitle,
                     onClick = onOpenNotifications
                 )
                 HorizontalDivider(color = KoriTheme.colors.cardBorder, modifier = Modifier.padding(horizontal = 14.dp))
                 ProfileMenuRow(
                     icon = Icons.Rounded.Security,
-                    title = "Security & AdMob Info",
-                    subtitle = if (AdMobConfig.USE_TEST_ADS) "Test AdMob SSV • Zero-trust Firestore rules" else "Live AdMob SSV active",
+                    title = strings.securityMenuTitle,
+                    subtitle = if (AdMobConfig.USE_TEST_ADS) strings.securityMenuSubtitleTest else strings.securityMenuSubtitleLive,
                     onClick = {
-                        infoDialog = "Security & Verification" to
+                        infoDialog = strings.securityMenuTitle to
                             "• All wallet balances live in server-only Firestore documents and cannot be edited from the app.\n\n" +
                             "• Daily check-ins and surveys use unique IDs to prevent duplicate reward claims.\n\n" +
                             "• Referral codes block self-referrals directly in Firestore security rules.\n\n" +
@@ -285,30 +410,30 @@ fun ProfileScreen(
                 HorizontalDivider(color = KoriTheme.colors.cardBorder, modifier = Modifier.padding(horizontal = 14.dp))
                 ProfileMenuRow(
                     icon = Icons.AutoMirrored.Rounded.HelpOutline,
-                    title = "Help & Support",
+                    title = strings.helpSupport,
                     subtitle = AppDefaults.SUPPORT_EMAIL,
                     onClick = {
-                        infoDialog = "Help & Support" to
+                        infoDialog = strings.helpSupport to
                             "Need help with a task review or payout?\n\nContact our support team at ${AppDefaults.SUPPORT_EMAIL} with your Account Email ($email) and request ID.\n\nManual payouts via bKash, Nagad, and Rocket are processed within 24–72 hours after admin approval."
                     }
                 )
                 HorizontalDivider(color = KoriTheme.colors.cardBorder, modifier = Modifier.padding(horizontal = 14.dp))
                 ProfileMenuRow(
                     icon = Icons.Rounded.PrivacyTip,
-                    title = "Privacy Policy",
-                    subtitle = "How your account and payout data are protected",
+                    title = strings.privacyPolicy,
+                    subtitle = strings.privacyPolicySubtitle,
                     onClick = {
-                        infoDialog = "Privacy Policy" to
+                        infoDialog = strings.privacyPolicy to
                             "Income Kori isolates every user profile, payout number, and claim history under your authenticated Firebase UID.\n\nOther users cannot read your email, phone number, wallet balance, or withdrawal history. We never sell personal data."
                     }
                 )
                 HorizontalDivider(color = KoriTheme.colors.cardBorder, modifier = Modifier.padding(horizontal = 14.dp))
                 ProfileMenuRow(
                     icon = Icons.Rounded.Description,
-                    title = "Terms & Conditions",
-                    subtitle = "Fair earning, anti-fraud & payout rules",
+                    title = strings.termsConditions,
+                    subtitle = strings.termsConditionsSubtitle,
                     onClick = {
-                        infoDialog = "Terms & Conditions" to
+                        infoDialog = strings.termsConditions to
                             "1. One account per user. Multiple accounts, VPN abuse, or fake task proofs result in rejection or account suspension.\n\n" +
                             "2. Rewards are credited only after server verification or admin approval.\n\n" +
                             "3. Self-referrals are automatically blocked.\n\n" +
@@ -318,24 +443,26 @@ fun ProfileScreen(
             }
         }
 
-        // Sign Out Button
-        item {
-            OutlinedButton(
-                onClick = { confirmLogout = true },
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = KoriTheme.colors.danger),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .testTag("profile_logout_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Logout,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text("Sign Out", style = MaterialTheme.typography.labelLarge)
+        // Sign Out Button (authenticated / demo only)
+        if (!isGuestMode) {
+            item {
+                OutlinedButton(
+                    onClick = { confirmLogout = true },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = KoriTheme.colors.danger),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .testTag("profile_logout_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Logout,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(strings.signOut, style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
     }
@@ -347,25 +474,25 @@ fun ProfileScreen(
 
         AlertDialog(
             onDismissRequest = { showEditDialog = false },
-            title = { Text("Edit Profile") },
+            title = { Text(strings.editProfile) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = nameInput,
                         onValueChange = { if (it.length <= 80) nameInput = it },
-                        label = { Text("Full Name") },
+                        label = { Text(strings.fullNameLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = phoneInput,
                         onValueChange = { if (it.length <= 11 && it.all(Char::isDigit)) phoneInput = it },
-                        label = { Text("Mobile Number (BD)") },
+                        label = { Text(strings.mobileNumberBdLabel) },
                         placeholder = { Text("017XXXXXXXX") },
                         singleLine = true,
                         isError = !phoneValid,
                         supportingText = if (!phoneValid) {
-                            { Text("Enter valid 11-digit number starting with 01") }
+                            { Text(strings.phoneErrorMsg) }
                         } else null,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -380,7 +507,7 @@ fun ProfileScreen(
                     enabled = nameInput.trim().length >= 2 && phoneValid && !isBusy,
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Save")
+                    Text(strings.save)
                 }
             },
             dismissButton = {
@@ -388,7 +515,7 @@ fun ProfileScreen(
                     onClick = { showEditDialog = false },
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Cancel")
+                    Text(strings.cancel)
                 }
             }
         )
@@ -404,7 +531,7 @@ fun ProfileScreen(
                     onClick = { infoDialog = null },
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Close")
+                    Text(strings.close)
                 }
             }
         )
@@ -413,8 +540,8 @@ fun ProfileScreen(
     if (confirmLogout) {
         AlertDialog(
             onDismissRequest = { confirmLogout = false },
-            title = { Text("Sign out?") },
-            text = { Text("You can sign back in anytime with Google to access your wallet and history.") },
+            title = { Text(strings.signOutConfirmTitle) },
+            text = { Text(strings.signOutConfirmBody) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -424,7 +551,7 @@ fun ProfileScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = KoriTheme.colors.danger),
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Sign Out")
+                    Text(strings.signOut)
                 }
             },
             dismissButton = {
@@ -432,7 +559,7 @@ fun ProfileScreen(
                     onClick = { confirmLogout = false },
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Cancel")
+                    Text(strings.cancel)
                 }
             }
         )

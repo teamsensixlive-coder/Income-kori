@@ -73,7 +73,10 @@ import com.example.data.model.TransactionRecord
 import com.example.data.model.UserProfile
 import com.example.data.model.WalletSummary
 import com.example.data.model.WithdrawalRequest
+import com.example.data.prefs.AppLanguage
 import com.example.data.prefs.ThemeMode
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.state.AppRoutes
 import com.example.ui.theme.KoriTheme
 import com.google.firebase.Timestamp
@@ -104,11 +107,14 @@ private val demoTabs = listOf(
 @Composable
 fun DemoIncomeKoriApp(
     themeMode: ThemeMode,
+    language: AppLanguage = LocalAppLanguage.current,
     branding: AppBranding = AppBranding(),
     onSaveBranding: (AppBranding) -> Unit = {},
     onChangeTheme: (ThemeMode) -> Unit,
+    onChangeLanguage: (AppLanguage) -> Unit = {},
     onExitDemo: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val nowTs = remember { Timestamp(Date()) }
@@ -378,7 +384,16 @@ fun DemoIncomeKoriApp(
                         containerColor = MaterialTheme.colorScheme.surface,
                         tonalElevation = 0.dp
                     ) {
-                        demoTabs.forEach { tab ->
+                        val localizedTabs = remember(strings) {
+                            listOf(
+                                DemoNavTab(AppRoutes.ROUTE_HOME, strings.navHome, Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
+                                DemoNavTab(AppRoutes.ROUTE_EARN, strings.navEarn, Icons.Rounded.MonetizationOn, Icons.Outlined.MonetizationOn, "nav_earn"),
+                                DemoNavTab(AppRoutes.ROUTE_TASKS, strings.navTasks, Icons.Rounded.AssignmentTurnedIn, Icons.Outlined.AssignmentTurnedIn, "nav_tasks"),
+                                DemoNavTab(AppRoutes.ROUTE_WALLET, strings.navWallet, Icons.Rounded.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet, "nav_wallet"),
+                                DemoNavTab(AppRoutes.ROUTE_PROFILE, strings.navProfile, Icons.Rounded.Person, Icons.Outlined.Person, "nav_profile"),
+                            )
+                        }
+                        localizedTabs.forEach { tab ->
                             val selected = currentRoute == tab.route
                             NavigationBarItem(
                                 selected = selected,
@@ -438,7 +453,7 @@ fun DemoIncomeKoriApp(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "Demo Preview • Local sample data only",
+                            text = strings.demoPreviewBanner,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                             fontWeight = FontWeight.SemiBold,
@@ -454,7 +469,7 @@ fun DemoIncomeKoriApp(
                             .testTag("demo_exit_button")
                     ) {
                         Text(
-                            text = "Sign In",
+                            text = strings.login,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold,
@@ -490,6 +505,8 @@ fun DemoIncomeKoriApp(
                             unreadNotificationsCount = notifications.count { !it.read },
                             homeHeroBanner = branding.homeHeroBanner,
                             isBusy = false,
+                            language = language,
+                            onChangeLanguage = onChangeLanguage,
                             onClaimDailyCheckin = { dayNum, reward ->
                                 val todayKey = AppDefaults.todayDateKey()
                                 rewardClaims = listOf(
@@ -632,6 +649,8 @@ fun DemoIncomeKoriApp(
                             profile = profile,
                             themeMode = themeMode,
                             isBusy = false,
+                            language = language,
+                            onChangeLanguage = onChangeLanguage,
                             onChangeTheme = onChangeTheme,
                             onUpdateProfile = { name, phone ->
                                 profile = profile.copy(fullName = name.trim(), phone = phone.trim())

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,22 +38,27 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.heightIn
 import com.example.config.AppDefaults
 import com.example.data.model.Announcement
 import com.example.data.model.AppNotification
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.KoriCard
 import com.example.ui.components.SectionHeader
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.KoriTheme
 
 @Composable
 fun NotificationsScreen(
     notifications: List<AppNotification>,
     announcements: List<Announcement>,
+    isGuestMode: Boolean = false,
+    onRequestLogin: () -> Unit = {},
     onMarkRead: (String) -> Unit,
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
+    val strings = LocalAppStrings.current
 
     LazyColumn(
         modifier = Modifier
@@ -69,11 +75,11 @@ fun NotificationsScreen(
                 IconButton(onClick = onBack, modifier = Modifier.testTag("notifications_back_button")) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back"
+                        contentDescription = strings.back
                     )
                 }
                 Text(
-                    text = "Notifications",
+                    text = strings.notificationsTitle,
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -82,7 +88,7 @@ fun NotificationsScreen(
 
         if (announcements.isNotEmpty()) {
             item {
-                SectionHeader(title = "Announcements")
+                SectionHeader(title = strings.announcementsTitle)
             }
             items(announcements, key = { "ann_${it.id}" }) { ann ->
                 KoriCard(
@@ -125,14 +131,44 @@ fun NotificationsScreen(
         }
 
         item {
-            SectionHeader(title = "Account Updates")
+            SectionHeader(title = strings.accountUpdatesTitle)
         }
 
-        if (notifications.isEmpty()) {
+        if (isGuestMode) {
+            item {
+                KoriCard(
+                    contentPadding = 16.dp,
+                    containerColor = MaterialTheme.colorScheme.surface
+                ) {
+                    Text(
+                        text = strings.signInCardTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = strings.loginToSeeNotifications,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = KoriTheme.colors.textSecondary
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = onRequestLogin,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text(strings.login)
+                    }
+                }
+            }
+        } else if (notifications.isEmpty()) {
             item {
                 EmptyStateCard(
-                    title = "You're all caught up",
-                    subtitle = "Task approvals, reward credits, withdrawal updates, and referral bonuses will appear here (FCM ready).",
+                    title = strings.noNotificationsYet,
+                    subtitle = strings.noNotificationsSubtitle,
                     icon = Icons.Rounded.Notifications
                 )
             }
