@@ -30,7 +30,7 @@ jobs:
         run: |
           if [ -f debug.keystore.base64 ]; then
             base64 --decode debug.keystore.base64 > debug.keystore
-            echo "Restored project debug.keystore (preserves Firebase Google Sign-In SHA-1)."
+            echo "Restored project debug.keystore."
           elif [ ! -f debug.keystore ]; then
             keytool -genkeypair -v \
               -keystore debug.keystore \
@@ -43,6 +43,15 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
             echo "Generated fallback debug.keystore."
           fi
+
+      - name: Show Signing Fingerprints
+        run: |
+          echo "===== APK SIGNING CERTIFICATE ====="
+          keytool -list -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey
+          echo "==================================="
 
       - name: Accept Android SDK licenses
         run: |
