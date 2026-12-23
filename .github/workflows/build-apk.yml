@@ -44,14 +44,11 @@ jobs:
             echo "Generated fallback debug.keystore."
           fi
 
-      - name: Show Signing Fingerprints
+      - name: Configure Gradle Debug Keystore
         run: |
-          echo "===== APK SIGNING CERTIFICATE ====="
-          keytool -list -v \
-            -keystore debug.keystore \
-            -storepass android \
-            -alias androiddebugkey
-          echo "==================================="
+          mkdir -p "$HOME/.android"
+          cp debug.keystore "$HOME/.android/debug.keystore"
+          echo "Configured Gradle debug signing key."
 
       - name: Accept Android SDK licenses
         run: |
@@ -68,9 +65,33 @@ jobs:
             chmod +x gradlew
             ./gradlew :app:assembleDebug --no-daemon --stacktrace
           else
-            echo "gradle-wrapper.jar missing in repo; using preinstalled Gradle 9.3.1."
+            echo "Using preinstalled Gradle 9.3.1."
             gradle :app:assembleDebug --no-daemon --stacktrace
           fi
+
+      - name: Show Actual APK Signing Fingerprints
+        run: |
+          APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -n 1)
+
+          if [ -z "$APK" ]; then
+            echo "ERROR: APK not found!"
+            exit 1
+          fi
+
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+
+          if [ -z "$APKSIGNER" ]; then
+            echo "ERROR: apksigner not found!"
+            exit 1
+          fi
+
+          echo "======================================"
+          echo "ACTUAL APK SIGNING CERTIFICATE"
+          echo "======================================"
+
+          "$APKSIGNER" verify --print-certs "$APK"
+
+          echo "======================================"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
