@@ -1,0 +1,242 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private user account profile isolated per authenticated UID. Never stores wallet balance or admin privileges.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "fullName": { "type": "string", "description": "Display name (1..80 chars)." },
+        "email": { "type": "string", "description": "Email address from Google Sign-In." },
+        "phone": { "type": "string", "description": "Optional Bangladesh mobile number for payouts." },
+        "photoUrl": { "type": "string", "description": "Optional profile avatar URL." },
+        "referralCode": { "type": "string", "description": "Unique immutable referral code for inviting friends." },
+        "referredByCode": { "type": "string", "description": "Optional friend referral code applied once; cannot match own referralCode." },
+        "verificationStatus": { "type": "string", "enum": ["UNVERIFIED", "PENDING", "VERIFIED"], "description": "Server-controlled verification status." },
+        "accountStatus": { "type": "string", "enum": ["ACTIVE", "SUSPENDED", "BANNED"], "description": "Server-controlled account status." },
+        "role": { "type": "string", "enum": ["USER", "ADMIN"], "description": "Server-controlled role." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "fullName", "email", "referralCode", "verificationStatus", "accountStatus", "role", "createdAt", "updatedAt"]
+    },
+    "WalletSummary": {
+      "title": "Wallet Summary",
+      "description": "Server-managed wallet balances and daily counters. Read-only for clients.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "availableBalance": { "type": "number" },
+        "pendingBalance": { "type": "number" },
+        "totalEarned": { "type": "number" },
+        "totalWithdrawn": { "type": "number" },
+        "todayEarned": { "type": "number" },
+        "dailyGoal": { "type": "number" },
+        "completedTasksCount": { "type": "integer" },
+        "checkinStreak": { "type": "integer" },
+        "adsWatchedToday": { "type": "integer" },
+        "dailyAdLimit": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "availableBalance", "pendingBalance", "totalEarned", "totalWithdrawn", "updatedAt"]
+    },
+    "TransactionRecord": {
+      "title": "Transaction Record",
+      "description": "Immutable ledger entry created only by backend Cloud Functions / Admin SDK.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string", "enum": ["AD", "CHECKIN", "SURVEY", "TASK", "REFERRAL", "WITHDRAWAL", "BONUS"] },
+        "amount": { "type": "number" },
+        "credit": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED", "PAID"] },
+        "referenceId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "category", "amount", "credit", "status", "createdAt"]
+    },
+    "RewardClaim": {
+      "title": "Reward Claim",
+      "description": "Client-submitted pending reward verification request (daily check-in, AdMob SSV session, survey completion). Deterministic document ID prevents duplicates.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "claimType": { "type": "string", "enum": ["CHECKIN", "AD_SSV", "SURVEY"] },
+        "sourceId": { "type": "string" },
+        "title": { "type": "string" },
+        "claimDateKey": { "type": "string" },
+        "rewardAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "verificationToken": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "claimType", "sourceId", "title", "claimDateKey", "rewardAmount", "status", "createdAt", "updatedAt"]
+    },
+    "TaskSubmission": {
+      "title": "Task Submission",
+      "description": "User proof submission for an earning task. Status locked to PENDING on create until reviewed by Admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "taskId": { "type": "string" },
+        "taskTitle": { "type": "string" },
+        "category": { "type": "string" },
+        "rewardAmount": { "type": "number" },
+        "proofNote": { "type": "string" },
+        "proofUrl": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "adminNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "taskId", "taskTitle", "category", "rewardAmount", "proofNote", "status", "createdAt", "updatedAt"]
+    },
+    "WithdrawalRequest": {
+      "title": "Withdrawal Request",
+      "description": "User payout request for bKash, Nagad, or Rocket. Always PENDING on client create.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "method": { "type": "string", "enum": ["bKash", "Nagad", "Rocket"] },
+        "paymentNumber": { "type": "string" },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED", "PAID"] },
+        "note": { "type": "string" },
+        "adminNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "method", "paymentNumber", "amount", "status", "createdAt", "updatedAt"]
+    },
+    "AppNotification": {
+      "title": "App Notification",
+      "description": "User inbox notifications synced from backend / FCM events.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "type": { "type": "string", "enum": ["NEW_TASK", "REWARD", "WITHDRAWAL", "REFERRAL", "DAILY_REWARD", "ANNOUNCEMENT"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "body", "type", "read", "createdAt", "updatedAt"]
+    },
+    "ReferralRecord": {
+      "title": "Referral Record",
+      "description": "Server-verified referral record tracking invited friends and eligibility.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "invitedName": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "QUALIFIED", "REJECTED"] },
+        "bonusAmount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "invitedName", "status", "bonusAmount", "createdAt"]
+    },
+    "CatalogTask": {
+      "title": "Catalog Task",
+      "description": "Admin-managed task catalog item readable by signed-in users.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "requirements": { "type": "string" },
+        "rewardAmount": { "type": "number" },
+        "estimatedMinutes": { "type": "integer" },
+        "actionUrl": { "type": "string" },
+        "active": { "type": "boolean" },
+        "requiresManualReview": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "category", "requirements", "rewardAmount", "estimatedMinutes", "active", "requiresManualReview", "createdAt"]
+    },
+    "SurveyItem": {
+      "title": "Survey Item",
+      "description": "Admin-managed survey catalog item readable by signed-in users.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "provider": { "type": "string" },
+        "rewardAmount": { "type": "number" },
+        "estimatedMinutes": { "type": "integer" },
+        "questionsCount": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "provider", "rewardAmount", "estimatedMinutes", "questionsCount", "active", "createdAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Admin-managed app announcements.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "priority": { "type": "string", "enum": ["NORMAL", "IMPORTANT"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "priority", "active", "createdAt"]
+    },
+    "AppConfig": {
+      "title": "App Config",
+      "description": "Admin-managed global app configuration and maintenance mode settings.",
+      "type": "object",
+      "properties": {
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string" },
+        "minWithdrawalAmount": { "type": "number" },
+        "dailyEarningGoal": { "type": "number" },
+        "dailyAdLimit": { "type": "integer" },
+        "adRewardAmount": { "type": "number" },
+        "referralBonusAmount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["maintenanceMode", "minWithdrawalAmount", "dailyEarningGoal", "dailyAdLimit", "adRewardAmount", "referralBonusAmount", "updatedAt"]
+    },
+    "AppBranding": {
+      "title": "App Branding",
+      "description": "Public non-PII branding assets and copy managed by Admin for Login, Registration, Home, and Referral banners.",
+      "type": "object",
+      "properties": {
+        "appTitle": { "type": "string" },
+        "loginTitle": { "type": "string" },
+        "loginSubtitle": { "type": "string" },
+        "registerTitle": { "type": "string" },
+        "registerSubtitle": { "type": "string" },
+        "logoImage": { "type": "string" },
+        "showLogoImage": { "type": "boolean" },
+        "loginBannerImage": { "type": "string" },
+        "loginShowBanner": { "type": "boolean" },
+        "loginBannerOpacity": { "type": "number" },
+        "registerBannerImage": { "type": "string" },
+        "registerShowBanner": { "type": "boolean" },
+        "homeHeroBanner": { "type": "string" },
+        "referralHeroBanner": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appTitle", "loginTitle", "loginSubtitle", "registerTitle", "registerSubtitle", "logoImage", "showLogoImage", "loginBannerImage", "loginShowBanner", "loginBannerOpacity", "registerBannerImage", "registerShowBanner", "homeHeroBanner", "referralHeroBanner", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "User profile documents" },
+    "/wallets/{userId}": { "schema": { "$ref": "#/entities/WalletSummary" }, "description": "Server-managed wallet balances" },
+    "/users/{userId}/transactions/{txId}": { "schema": { "$ref": "#/entities/TransactionRecord" }, "description": "Immutable user transaction ledger" },
+    "/users/{userId}/rewardClaims/{claimId}": { "schema": { "$ref": "#/entities/RewardClaim" }, "description": "Pending reward verification requests" },
+    "/users/{userId}/taskSubmissions/{submissionId}": { "schema": { "$ref": "#/entities/TaskSubmission" }, "description": "Task proof submissions" },
+    "/users/{userId}/withdrawals/{withdrawalId}": { "schema": { "$ref": "#/entities/WithdrawalRequest" }, "description": "bKash/Nagad/Rocket withdrawal requests" },
+    "/users/{userId}/notifications/{notifId}": { "schema": { "$ref": "#/entities/AppNotification" }, "description": "In-app notifications inbox" },
+    "/users/{userId}/referrals/{referralId}": { "schema": { "$ref": "#/entities/ReferralRecord" }, "description": "Server-managed referral tracking" },
+    "/catalogTasks/{taskId}": { "schema": { "$ref": "#/entities/CatalogTask" }, "description": "Admin-managed earning tasks catalog" },
+    "/surveys/{surveyId}": { "schema": { "$ref": "#/entities/SurveyItem" }, "description": "Admin-managed surveys catalog" },
+    "/announcements/{announcementId}": { "schema": { "$ref": "#/entities/Announcement" }, "description": "Admin-managed announcements" },
+    "/appConfig/{configId}": { "schema": { "$ref": "#/entities/AppConfig" }, "description": "Admin-managed global app configuration" },
+    "/publicBranding/{brandingId}": { "schema": { "$ref": "#/entities/AppBranding" }, "description": "Public non-PII branding, logo, and banner images for Login, Register, Home, and Referral screens" }
+  }
+}
