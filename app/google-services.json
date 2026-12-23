@@ -22,6 +22,14 @@
           }
         },
         {
+          "client_id": "1024581795837-gv8o2rfcb02la4of7ljvc6mhrvceq1sj.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.incomekori.vktmra",
+            "certificate_hash": "c280e2888b03a0a5add9dc53b59fb500925001ad"
+          }
+        },
+        {
           "client_id": "1024581795837-k744q3u7ht96ajqfu6sempo9qum86343.apps.googleusercontent.com",
           "client_type": 3
         }
