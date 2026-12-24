@@ -28,7 +28,7 @@ jobs:
 
       - name: Verify Permanent Keystore
         run: |
-          if [ ! -f keystore/income-kori-release.jks ]; then
+          if [ ! -f income-kori-release.jks ]; then
             echo "ERROR: Permanent keystore not found!"
             exit 1
           fi
