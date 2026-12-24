@@ -36,7 +36,7 @@ android {
 
         create("debugConfig") {
             val permanentKeystore = file(
-                "${rootDir}/keystore/income-kori-release.jks"
+                ""${rootDir}/income-kori-release.jks""
             )
 
             val storePass = System.getenv("KEYSTORE_PASSWORD")
