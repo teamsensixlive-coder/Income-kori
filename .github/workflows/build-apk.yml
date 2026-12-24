@@ -1,3 +1,4 @@
+
 name: Build Income Kori APK
 
 on:
@@ -5,11 +6,12 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-debug-apk:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
 
     steps:
       - name: Checkout repository
@@ -21,34 +23,16 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Setup Gradle 9.3.1
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.3.1'
 
-      - name: Prepare debug keystore
+      - name: Verify Permanent Keystore
         run: |
-          if [ -f debug.keystore.base64 ]; then
-            base64 --decode debug.keystore.base64 > debug.keystore
-            echo "Restored project debug.keystore."
-          elif [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-            echo "Generated fallback debug.keystore."
+          if [ ! -f keystore/income-kori-release.jks ]; then
+            echo "ERROR: Permanent keystore not found!"
+            exit 1
           fi
-
-      - name: Configure Gradle Debug Keystore
-        run: |
-          mkdir -p "$HOME/.android"
-          cp debug.keystore "$HOME/.android/debug.keystore"
-          echo "Configured Gradle debug signing key."
+          echo "Permanent keystore found."
 
       - name: Accept Android SDK licenses
         run: |
@@ -60,16 +44,24 @@ jobs:
           exit 0
 
       - name: Build Debug APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "ERROR: Keystore secrets are missing!"
+            exit 1
+          fi
+
           if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
             chmod +x gradlew
             ./gradlew :app:assembleDebug --no-daemon --stacktrace
           else
-            echo "Using preinstalled Gradle 9.3.1."
-            gradle :app:assembleDebug --no-daemon --stacktrace
+            echo "ERROR: Gradle wrapper is missing!"
+            exit 1
           fi
 
-      - name: Show Actual APK Signing Fingerprints
+      - name: Verify APK Signing Certificate
         run: |
           APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -n 1)
 
@@ -80,18 +72,7 @@ jobs:
 
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
 
-          if [ -z "$APKSIGNER" ]; then
-            echo "ERROR: apksigner not found!"
-            exit 1
-          fi
-
-          echo "======================================"
-          echo "ACTUAL APK SIGNING CERTIFICATE"
-          echo "======================================"
-
           "$APKSIGNER" verify --print-certs "$APK"
-
-          echo "======================================"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
