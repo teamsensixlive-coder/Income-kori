@@ -1,4 +1,3 @@
-
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
 
 plugins {
@@ -36,7 +35,7 @@ android {
 
         create("debugConfig") {
             val permanentKeystore = file(
-                ""${rootDir}/income-kori-release.jks""
+                "${rootDir}/income-kori-release.jks"
             )
 
             val storePass = System.getenv("KEYSTORE_PASSWORD")
