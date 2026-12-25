@@ -263,6 +263,10 @@ class AdminRepository(
 
             db.runTransaction { tx ->
                 val currentWallet = tx.get(walletRef)
+                val taskRef = if (approve && submission.status != "APPROVED" && submission.taskId.isNotBlank()) {
+                    db.collection("catalogTasks").document(submission.taskId)
+                } else null
+                val taskSnap = taskRef?.let { tx.get(it) }
                 val subUpdates = mutableMapOf<String, Any>(
                     "status" to newStatus,
                     "updatedAt" to FieldValue.serverTimestamp(),
@@ -273,6 +277,10 @@ class AdminRepository(
                 tx.update(subRef, subUpdates)
 
                 if (approve && submission.status != "APPROVED") {
+                    if (taskRef != null && taskSnap != null && taskSnap.exists()) {
+                        val currentSlots = taskSnap.getLong("completedSlots") ?: 0L
+                        tx.update(taskRef, "completedSlots", currentSlots + 1L)
+                    }
                     val avail = currentWallet.getDouble("availableBalance") ?: 0.0
                     val totalEarned = currentWallet.getDouble("totalEarned") ?: 0.0
                     val todayEarned = currentWallet.getDouble("todayEarned") ?: 0.0
@@ -538,13 +546,17 @@ class AdminRepository(
                     "description" to task.description.trim().take(400),
                     "category" to task.category.trim().take(40),
                     "requirements" to task.requirements.trim().take(300),
+                    "steps" to task.steps.trim().take(1000),
                     "rewardAmount" to task.rewardAmount.coerceIn(1.0, 2000.0),
                     "estimatedMinutes" to task.estimatedMinutes.coerceIn(1L, 120L),
+                    "maxSlots" to task.maxSlots.coerceIn(0L, 100_000L),
+                    "completedSlots" to task.completedSlots.coerceAtLeast(0L),
                     "actionUrl" to task.actionUrl.trim().take(500),
                     "active" to task.active,
                     "requiresManualReview" to task.requiresManualReview,
                     "createdAt" to FieldValue.serverTimestamp(),
-                )
+                ),
+                SetOptions.merge()
             ).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -691,6 +703,15 @@ class AdminRepository(
                     "dailyAdLimit" to config.dailyAdLimit.coerceIn(1L, 100L),
                     "adRewardAmount" to config.adRewardAmount.coerceIn(0.5, 500.0),
                     "referralBonusAmount" to config.referralBonusAmount.coerceIn(0.0, 1000.0),
+                    "updateBannerEnabled" to config.updateBannerEnabled,
+                    "latestVersionCode" to config.latestVersionCode.coerceIn(1L, 10_000L),
+                    "latestVersionName" to config.latestVersionName.trim().ifBlank { "1.0" }.take(24),
+                    "updateMessage" to config.updateMessage.trim().take(300),
+                    "updateUrl" to config.updateUrl.trim().take(500),
+                    "forceUpdate" to config.forceUpdate,
+                    "supportTelegramUrl" to config.supportTelegramUrl.trim().take(300),
+                    "supportWhatsappUrl" to config.supportWhatsappUrl.trim().take(300),
+                    "supportEmail" to config.supportEmail.trim().take(120),
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
             ).await()

@@ -247,7 +247,10 @@ data class AppStrings(
     val noNotificationsYet: String,
     val noNotificationsSubtitle: String,
     val loginToSeeNotifications: String,
-)
+) {
+    val authFlow: AuthFlowStrings
+        get() = if (language == AppLanguage.BANGLA) BanglaAuthFlowStrings else EnglishAuthFlowStrings
+}
 
 val EnglishStrings = AppStrings(
     language = AppLanguage.ENGLISH,
@@ -274,12 +277,12 @@ val EnglishStrings = AppStrings(
     navTasks = "Tasks",
     navWallet = "Wallet",
     navProfile = "Profile",
-    authLoginTitle = "Welcome back!",
+    authLoginTitle = "Welcome back",
     authLoginSubtitle = "Watch ads, complete tasks, and earn rewards",
     authRegisterTitle = "Create Account",
-    authRegisterSubtitle = "Free registration",
+    authRegisterSubtitle = "Your details",
     authFullName = "Full Name",
-    authFullNameHint = "Your full name",
+    authFullNameHint = "Enter your full name",
     authEmail = "Email",
     authEmailHint = "you@example.com",
     authPassword = "Password",
@@ -290,9 +293,9 @@ val EnglishStrings = AppStrings(
     authReferralHint = "e.g. AB12CD",
     authForgotPassword = "Forgot password?",
     authContinueGoogle = "Continue with Google",
-    authAgreeTerms = "I agree to the Terms & Privacy Policy",
+    authAgreeTerms = "I agree to Terms & Privacy Policy",
     authTermsRequiredError = "Please agree to the Terms & Privacy Policy to continue.",
-    authNoAccount = "Don't have an account? ",
+    authNoAccount = "New? ",
     authHaveAccount = "Already have an account? ",
     authExplorePreview = "Continue as Guest",
     welcomeBack = "Welcome back,",
@@ -488,10 +491,10 @@ val BanglaStrings = AppStrings(
     navTasks = "কাজ",
     navWallet = "ওয়ালেট",
     navProfile = "প্রোফাইল",
-    authLoginTitle = "স্বাগতম!",
+    authLoginTitle = "আবার স্বাগতম",
     authLoginSubtitle = "অ্যাড দেখুন, কাজ করুন এবং আয় করুন",
-    authRegisterTitle = "নতুন অ্যাকাউন্ট",
-    authRegisterSubtitle = "সম্পূর্ণ ফ্রি রেজিস্ট্রেশন",
+    authRegisterTitle = "অ্যাকাউন্ট খুলুন",
+    authRegisterSubtitle = "আপনার তথ্য",
     authFullName = "পুরো নাম",
     authFullNameHint = "আপনার পুরো নাম লিখুন",
     authEmail = "ইমেইল",
@@ -500,13 +503,13 @@ val BanglaStrings = AppStrings(
     authPasswordHint = "কমপক্ষে ৮ অক্ষর",
     authHidePassword = "পাসওয়ার্ড লুকান",
     authShowPassword = "পাসওয়ার্ড দেখুন",
-    authReferralOptional = "রেফারেল কোড (ঐচ্ছিক)",
+    authReferralOptional = "রেফার কোড (ঐচ্ছিক)",
     authReferralHint = "যেমন: AB12CD",
     authForgotPassword = "পাসওয়ার্ড ভুলে গেছেন?",
-    authContinueGoogle = "Google দিয়ে চালিয়ে যান",
-    authAgreeTerms = "আমি শর্তাবলি ও প্রাইভেসি পলিসিতে সম্মত",
-    authTermsRequiredError = "এগিয়ে যেতে শর্তাবলি ও প্রাইভেসি পলিসিতে সম্মত হন।",
-    authNoAccount = "অ্যাকাউন্ট নেই? ",
+    authContinueGoogle = "Google দিয়ে লগইন",
+    authAgreeTerms = "শর্ত ও প্রাইভেসি পলিসি মানছি",
+    authTermsRequiredError = "এগিয়ে যেতে শর্ত ও প্রাইভেসি পলিসিতে সম্মত হন।",
+    authNoAccount = "নতুন? ",
     authHaveAccount = "আগে থেকেই অ্যাকাউন্ট আছে? ",
     authExplorePreview = "লগইন ছাড়াই ঘুরে দেখুন",
     welcomeBack = "স্বাগতম,",
@@ -683,6 +686,17 @@ val LocalAppStrings = compositionLocalOf { EnglishStrings }
 @Composable
 fun stringsFor(language: AppLanguage): AppStrings =
     if (language == AppLanguage.BANGLA) BanglaStrings else EnglishStrings
+
+fun localizeDigits(number: Int, language: AppLanguage): String {
+    val raw = number.toString()
+    if (language != AppLanguage.BANGLA) return raw
+    val bnDigits = charArrayOf('০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯')
+    return buildString(raw.length) {
+        raw.forEach { ch ->
+            if (ch in '0'..'9') append(bnDigits[ch - '0']) else append(ch)
+        }
+    }
+}
 
 /**
  * Compact EN | বাংলা toggle pill with 48.dp minimum interactive touch targets.

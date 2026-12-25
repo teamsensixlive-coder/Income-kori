@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.firebase.AdminRepository
 import com.example.data.firebase.unwrapFirestoreError
 import com.example.data.model.Announcement
@@ -75,7 +76,7 @@ class AdminViewModel(
                 if (root !is FirebaseFirestoreException && error is CancellationException) {
                     throw error
                 }
-                Log.w(TAG, "Error observing $label", root)
+                if (BuildConfig.DEBUG) Log.w(TAG, "Error observing $label", root)
                 emit(UiState.Error(root.message ?: "Unable to load $label."))
             }
             .stateIn(

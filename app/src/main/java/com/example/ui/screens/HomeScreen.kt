@@ -26,14 +26,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AssignmentTurnedIn
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Quiz
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Badge
@@ -48,6 +51,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,14 +63,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.config.AppDefaults
 import com.example.data.model.Announcement
+import com.example.data.model.AppConfig
 import com.example.data.model.RewardClaim
 import com.example.data.model.TaskSubmission
 import com.example.data.model.TransactionRecord
@@ -102,6 +112,7 @@ fun HomeScreen(
     announcements: List<Announcement>,
     unreadNotificationsCount: Int,
     homeHeroBanner: String = "",
+    appConfig: AppConfig = AppConfig(),
     isBusy: Boolean,
     isGuestMode: Boolean = false,
     language: AppLanguage = LocalAppLanguage.current,
@@ -116,6 +127,12 @@ fun HomeScreen(
     onNavigateProfile: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
+    val isBangla = language == AppLanguage.BANGLA
+    val uriHandler = LocalUriHandler.current
+    var updateBannerDismissed by remember(appConfig.latestVersionCode, appConfig.updateMessage) { mutableStateOf(false) }
+    val showUpdateBanner = appConfig.updateBannerEnabled &&
+        (appConfig.latestVersionCode > BuildConfig.VERSION_CODE || appConfig.updateMessage.isNotBlank()) &&
+        (appConfig.forceUpdate || !updateBannerDismissed)
     val displayName = if (isGuestMode) {
         strings.appName
     } else {
@@ -135,7 +152,11 @@ fun HomeScreen(
     val completedTasks = wallet.completedTasksCount.toInt() +
         taskSubmissions.count { it.status == "APPROVED" }
 
-    val dailyGoal = if (wallet.dailyGoal > 0.0) wallet.dailyGoal else AppDefaults.DAILY_EARNING_GOAL
+    val dailyGoal = when {
+        appConfig.dailyEarningGoal > 0.0 -> appConfig.dailyEarningGoal
+        wallet.dailyGoal > 0.0 -> wallet.dailyGoal
+        else -> AppDefaults.DAILY_EARNING_GOAL
+    }
     val rawProgress = (wallet.todayEarned / dailyGoal).toFloat().coerceIn(0f, 1f)
     val animatedProgress by animateFloatAsState(
         targetValue = rawProgress,
@@ -301,6 +322,177 @@ fun HomeScreen(
             }
         }
 
+        // Admin-Controlled Maintenance Notice Banner
+        if (appConfig.maintenanceMode) {
+            item {
+                KoriCard(
+                    contentPadding = 14.dp,
+                    containerColor = KoriTheme.colors.dangerContainer,
+                    modifier = Modifier.testTag("home_maintenance_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(KoriTheme.colors.danger.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Build,
+                                contentDescription = null,
+                                tint = KoriTheme.colors.danger,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isBangla) "রক্ষণাবেক্ষণ চলছে" else "Maintenance Notice",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = KoriTheme.colors.danger
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = appConfig.maintenanceMessage.ifBlank {
+                                    if (isBangla) "অ্যাপটি আপডেট করা হচ্ছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।"
+                                    else "We are improving the app. Please check back shortly."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Admin-Controlled App Update Notice Banner
+        if (showUpdateBanner) {
+            item {
+                KoriCard(
+                    contentPadding = 14.dp,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                    modifier = Modifier.testTag("home_update_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = if (isBangla) "নতুন আপডেট এসেছে" else "Update Available",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.primary
+                                ) {
+                                    Text(
+                                        text = "v${appConfig.latestVersionName.ifBlank { "1.0" }}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                                if (appConfig.forceUpdate) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = KoriTheme.colors.danger
+                                    ) {
+                                        Text(
+                                            text = if (isBangla) "বাধ্যতামূলক" else "REQUIRED",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = appConfig.updateMessage.ifBlank {
+                                    if (isBangla) "নতুন ফিচার ও দ্রুত পেমেন্টের জন্য অ্যাপটি আপডেট করুন।"
+                                    else "Install the latest version for new features and improvements."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = KoriTheme.colors.textSecondary
+                            )
+                            if (appConfig.updateUrl.startsWith("https://") || appConfig.updateUrl.startsWith("http://")) {
+                                Spacer(Modifier.height(10.dp))
+                                Button(
+                                    onClick = {
+                                        try {
+                                            uriHandler.openUri(appConfig.updateUrl.trim())
+                                        } catch (_: Exception) {
+                                            // Ignored if no browser available
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("home_update_now_button")
+                                ) {
+                                    Text(
+                                        text = if (isBangla) "এখনই আপডেট করুন" else "Update Now",
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                        if (!appConfig.forceUpdate) {
+                            IconButton(
+                                onClick = { updateBannerDismissed = true },
+                                modifier = Modifier.testTag("home_update_dismiss_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = if (isBangla) "বন্ধ করুন" else "Dismiss update notice",
+                                    tint = KoriTheme.colors.textSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Guest Browsing Banner
         if (isGuestMode) {
             item {
@@ -446,39 +638,102 @@ fun HomeScreen(
             }
         }
 
-        // Announcement Strip
-        if (announcements.isNotEmpty()) {
+        // Live Admin Notice / Announcement Banner
+        val activeNotices = announcements
+            .filter { it.active }
+            .sortedByDescending { it.priority == "IMPORTANT" }
+        if (activeNotices.isNotEmpty()) {
             item {
-                val ann = announcements.first()
+                var activeNoticeIndex by remember(activeNotices.size) { mutableIntStateOf(0) }
+                val safeIndex = activeNoticeIndex.coerceIn(0, activeNotices.lastIndex)
+                val ann = activeNotices[safeIndex]
+                val isImportant = ann.priority == "IMPORTANT"
+                val accentColor = if (isImportant) KoriTheme.colors.warning else MaterialTheme.colorScheme.primary
+                val bgColor = if (isImportant) {
+                    KoriTheme.colors.warningContainer
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                }
+
                 KoriCard(
                     contentPadding = 14.dp,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                    onClick = onOpenNotifications
+                    containerColor = bgColor,
+                    onClick = onOpenNotifications,
+                    modifier = Modifier.testTag("home_live_notice_banner")
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top
+                    ) {
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(38.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                                .background(accentColor.copy(alpha = 0.16f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Campaign,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                contentDescription = if (isBangla) "লাইভ নোটিশ" else "Live notice",
+                                tint = accentColor,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Surface(
+                                    color = accentColor,
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(5.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.White)
+                                        )
+                                        Text(
+                                            text = when {
+                                                isImportant && isBangla -> "জরুরি নোটিশ"
+                                                isImportant -> "IMPORTANT"
+                                                isBangla -> "লাইভ নোটিশ"
+                                                else -> "LIVE NOTICE"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                                if (activeNotices.size > 1) {
+                                    Text(
+                                        text = "${safeIndex + 1}/${activeNotices.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = KoriTheme.colors.textSecondary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(5.dp))
                             Text(
                                 text = ann.title,
                                 style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            Spacer(Modifier.height(2.dp))
                             Text(
                                 text = ann.message,
                                 style = MaterialTheme.typography.bodySmall,
@@ -486,6 +741,21 @@ fun HomeScreen(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
+                        }
+                        if (activeNotices.size > 1) {
+                            IconButton(
+                                onClick = {
+                                    activeNoticeIndex = (safeIndex + 1) % activeNotices.size
+                                },
+                                modifier = Modifier.testTag("home_notice_next_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                    contentDescription = if (isBangla) "পরবর্তী নোটিশ" else "Next notice",
+                                    tint = accentColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -705,8 +975,9 @@ fun HomeScreen(
                         }
                     }
                     Spacer(Modifier.height(6.dp))
+                    val liveRefBonus = if (appConfig.referralBonusAmount > 0.0) appConfig.referralBonusAmount else AppDefaults.REFERRAL_BONUS_AMOUNT
                     Text(
-                        text = strings.inviteFriendsRewardFormat.format(AppDefaults.formatCurrency(AppDefaults.REFERRAL_BONUS_AMOUNT)),
+                        text = strings.inviteFriendsRewardFormat.format(AppDefaults.formatCurrency(liveRefBonus)),
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White,
                         fontWeight = FontWeight.Bold
@@ -739,10 +1010,11 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
+                    val liveAdReward = if (appConfig.adRewardAmount > 0.0) appConfig.adRewardAmount else 2.0
                     OpportunityCard(
                         title = strings.watchAdsBtn,
                         subtitle = strings.watchAdsSubtitle,
-                        reward = "+${AppDefaults.formatCurrency(2.0)} ${strings.perAdSuffix}",
+                        reward = "+${AppDefaults.formatCurrency(liveAdReward)} ${strings.perAdSuffix}",
                         icon = Icons.Rounded.PlayCircle,
                         tint = MaterialTheme.colorScheme.primary,
                         onClick = onNavigateEarn,

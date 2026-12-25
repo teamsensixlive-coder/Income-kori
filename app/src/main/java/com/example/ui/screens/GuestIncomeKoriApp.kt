@@ -48,6 +48,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.config.AppDefaults
 import com.example.data.model.AppBranding
+import com.example.data.model.AppConfig
 import com.example.data.model.WalletSummary
 import com.example.data.prefs.AppLanguage
 import com.example.data.prefs.ThemeMode
@@ -74,9 +75,11 @@ private data class GuestNavTab(
 fun GuestIncomeKoriApp(
     themeMode: ThemeMode,
     branding: AppBranding,
+    appConfig: AppConfig = AppConfig(),
     onChangeTheme: (ThemeMode) -> Unit,
     onChangeLanguage: (AppLanguage) -> Unit,
     onRequestLogin: () -> Unit,
+    onOpenDemoAdmin: (() -> Unit)? = null,
 ) {
     val strings = LocalAppStrings.current
     val language = LocalAppLanguage.current
@@ -211,6 +214,7 @@ fun GuestIncomeKoriApp(
                         announcements = starterAnnouncements,
                         unreadNotificationsCount = 0,
                         homeHeroBanner = branding.homeHeroBanner,
+                        appConfig = appConfig,
                         isBusy = false,
                         isGuestMode = true,
                         language = language,
@@ -232,6 +236,7 @@ fun GuestIncomeKoriApp(
                         surveys = starterSurveys,
                         isBusy = false,
                         isGuestMode = true,
+                        appConfig = appConfig,
                         onRequestLogin = { promptLogin() },
                         onClaimDailyCheckin = { _, _ -> promptLogin() },
                         onSubmitAdReward = { _, _ -> promptLogin() },
@@ -259,6 +264,8 @@ fun GuestIncomeKoriApp(
                         transactions = emptyList(),
                         isBusy = false,
                         isGuestMode = true,
+                        appConfig = appConfig,
+                        onPostMessage = { msg -> showMessage(msg) },
                         onRequestLogin = { promptLogin() },
                         onSubmitWithdrawal = { _, _, _, _, _ -> promptLogin() }
                     )
@@ -277,8 +284,11 @@ fun GuestIncomeKoriApp(
                         onOpenReferral = { navController.navigate(AppRoutes.ROUTE_REFERRAL) },
                         onOpenNotifications = { navController.navigate(AppRoutes.ROUTE_NOTIFICATIONS) },
                         onSignOut = onRequestLogin,
+                        appConfig = appConfig,
+                        onPostMessage = { msg -> showMessage(msg) },
                         showAdminEntry = false,
-                        onOpenAdmin = null
+                        onOpenAdmin = null,
+                        onOpenDemoAdmin = onOpenDemoAdmin
                     )
                 }
                 composable(AppRoutes.ROUTE_REFERRAL) {
@@ -286,6 +296,7 @@ fun GuestIncomeKoriApp(
                         profile = null,
                         referrals = emptyList(),
                         referralHeroBanner = branding.referralHeroBanner,
+                        appConfig = appConfig,
                         isBusy = false,
                         isGuestMode = true,
                         onRequestLogin = { promptLogin() },

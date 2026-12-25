@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Income Kori"
+rootProject.name = "IncomeKori"
 
 include(":app")

@@ -62,6 +62,7 @@ import com.example.data.model.WalletSummary
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.GradientActionButton
 import com.example.ui.components.KoriCard
+import com.example.data.model.AppConfig
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusBadge
 import com.example.ui.i18n.LocalAppStrings
@@ -75,6 +76,7 @@ fun EarnScreen(
     surveys: List<SurveyItem>,
     isBusy: Boolean,
     isGuestMode: Boolean = false,
+    appConfig: AppConfig = AppConfig(),
     onRequestLogin: () -> Unit = {},
     onClaimDailyCheckin: (dayNumber: Int, rewardAmount: Double) -> Unit,
     onSubmitAdReward: (currentAdsToday: Int, dailyLimit: Int) -> Unit,
@@ -88,7 +90,10 @@ fun EarnScreen(
     val adClaimsToday = rewardClaims.count {
         it.claimType == "AD_SSV" && it.claimDateKey == todayKey
     }
-    val dailyLimit = wallet.dailyAdLimit.toInt().takeIf { it > 0 } ?: AdMobConfig.DEFAULT_DAILY_AD_LIMIT
+    val configuredAdLimit = appConfig.dailyAdLimit.toInt().takeIf { it > 0 } ?: AdMobConfig.DEFAULT_DAILY_AD_LIMIT
+    val dailyLimit = if (appConfig.dailyAdLimit > 0L) configuredAdLimit
+        else wallet.dailyAdLimit.toInt().takeIf { it > 0 } ?: AdMobConfig.DEFAULT_DAILY_AD_LIMIT
+    val activeAdReward = if (appConfig.adRewardAmount > 0.0) appConfig.adRewardAmount else AdMobConfig.DEFAULT_AD_REWARD_AMOUNT
     val adsUsed = maxOf(wallet.adsWatchedToday.toInt(), adClaimsToday)
     val adsRemaining = (dailyLimit - adsUsed).coerceAtLeast(0)
 
@@ -157,7 +162,7 @@ fun EarnScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = strings.earnPerVerifiedAdFormat.format(AppDefaults.formatCurrency(AdMobConfig.DEFAULT_AD_REWARD_AMOUNT)),
+                            text = strings.earnPerVerifiedAdFormat.format(AppDefaults.formatCurrency(activeAdReward)),
                             style = MaterialTheme.typography.bodySmall,
                             color = KoriTheme.colors.success,
                             fontWeight = FontWeight.SemiBold
@@ -207,7 +212,7 @@ fun EarnScreen(
                 Spacer(Modifier.height(14.dp))
                 GradientActionButton(
                     text = if (adsRemaining > 0) {
-                        "${strings.watchAdNow} • +${AppDefaults.formatCurrency(AdMobConfig.DEFAULT_AD_REWARD_AMOUNT)}"
+                        "${strings.watchAdNow} • +${AppDefaults.formatCurrency(activeAdReward)}"
                     } else {
                         strings.dailyAdLimitReached
                     },

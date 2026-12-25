@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,8 +26,11 @@ import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AssignmentTurnedIn
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,6 +47,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,9 +55,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,9 +73,12 @@ import com.example.data.model.RewardClaim
 import com.example.data.model.TaskSubmission
 import com.example.data.model.UserProfile
 import com.example.data.model.WithdrawalRequest
+import com.example.data.prefs.AppLanguage
+import com.example.ui.components.BrandingImage
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.KoriCard
 import com.example.ui.components.StatusBadge
+import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.KoriTheme
 
 @Composable
@@ -81,6 +96,7 @@ fun AdminApprovalsTab(
     onPostMessage: (String) -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
+    val isBangla = LocalAppLanguage.current == AppLanguage.BANGLA
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
 
@@ -94,7 +110,11 @@ fun AdminApprovalsTab(
     val pendingWd = withdrawals.count { it.status == "PENDING" }
     val pendingSub = submissions.count { it.status == "PENDING" }
     val pendingCl = claims.count { it.status == "PENDING" }
-    val subTabs = listOf("Payouts ($pendingWd)", "Tasks ($pendingSub)", "Claims ($pendingCl)")
+    val subTabs = if (isBangla) {
+        listOf("পেআউট ($pendingWd)", "টাস্ক ($pendingSub)", "ক্লেইম ($pendingCl)")
+    } else {
+        listOf("Payouts ($pendingWd)", "Tasks ($pendingSub)", "Claims ($pendingCl)")
+    }
 
     val filterOptions = remember(queueIndex) {
         if (queueIndex == 0) listOf("ALL", "PENDING", "APPROVED", "PAID", "REJECTED")
@@ -102,6 +122,7 @@ fun AdminApprovalsTab(
     }
 
     var noteTarget by remember { mutableStateOf<Triple<String, String, (String) -> Unit>?>(null) }
+    var previewScreenshotUrl by remember { mutableStateOf<String?>(null) }
 
     val q = searchQuery.trim().lowercase()
     val filteredWithdrawals = remember(withdrawals, statusFilter, q, userByUid) {
@@ -426,6 +447,23 @@ fun AdminApprovalsTab(
                                         color = KoriTheme.colors.info
                                     )
                                 }
+                                if (sub.proofUrl.startsWith("data:image/") ||
+                                    sub.proofUrl.startsWith("https://") ||
+                                    sub.proofUrl.startsWith("http://")
+                                ) {
+                                    Spacer(Modifier.height(8.dp))
+                                    BrandingImage(
+                                        source = sub.proofUrl,
+                                        fallbackRes = null,
+                                        contentDescription = "Task proof screenshot",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(170.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable { previewScreenshotUrl = sub.proofUrl }
+                                    )
+                                }
                                 if (sub.proofUrl.startsWith("https://") || sub.proofUrl.startsWith("http://")) {
                                     TextButton(
                                         onClick = {
@@ -580,17 +618,77 @@ fun AdminApprovalsTab(
 
     noteTarget?.let { (title, label, onConfirm) ->
         var note by remember { mutableStateOf("") }
+        val isTaskReject = title.contains("Task", ignoreCase = true) || title.contains("টাস্ক")
+        val isReject = title.contains("Reject", ignoreCase = true) || title.contains("বাতিল")
+        val quickReasons = remember(isTaskReject, isReject, isBangla) {
+            when {
+                isReject && isTaskReject -> if (isBangla) {
+                    listOf(
+                        "স্ক্রিনশট অস্পষ্ট বা কাটা",
+                        "ভুল প্রুফ দেওয়া হয়েছে",
+                        "টাস্ক সম্পূর্ণ করা হয়নি",
+                        "ডুপ্লিকেট স্ক্রিনশট"
+                    )
+                } else {
+                    listOf(
+                        "Unclear or cropped screenshot",
+                        "Wrong proof submitted",
+                        "Task not completed",
+                        "Duplicate submission"
+                    )
+                }
+                isReject -> if (isBangla) {
+                    listOf(
+                        "পেমেন্ট নম্বর সঠিক নয়",
+                        "ডুপ্লিকেট রিকোয়েস্ট",
+                        "ভুয়া কাজের সন্দেহ"
+                    )
+                } else {
+                    listOf(
+                        "Invalid payment number",
+                        "Duplicate payout request",
+                        "Suspicious activity detected"
+                    )
+                }
+                else -> emptyList()
+            }
+        }
         AlertDialog(
             onDismissRequest = { noteTarget = null },
             title = { Text(title) },
             text = {
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { if (it.length <= 300) note = it },
-                    label = { Text(label) },
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (quickReasons.isNotEmpty()) {
+                        Text(
+                            text = if (isBangla) "দ্রুত কারণ নির্বাচন করুন:" else "Quick reject reasons:",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = KoriTheme.colors.textSecondary
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(quickReasons) { preset ->
+                                FilterChip(
+                                    selected = note.trim() == preset,
+                                    onClick = { note = preset },
+                                    label = { Text(preset, maxLines = 1, softWrap = false) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = KoriTheme.colors.dangerContainer,
+                                        selectedLabelColor = KoriTheme.colors.danger
+                                    ),
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = { if (it.length <= 300) note = it },
+                        label = { Text(label) },
+                        minLines = 2,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_note_input")
+                    )
+                }
             },
             confirmButton = {
                 Button(
@@ -598,13 +696,145 @@ fun AdminApprovalsTab(
                         noteTarget = null
                         onConfirm(note.trim())
                     },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) { Text("Confirm") }
+                    colors = if (isReject) {
+                        ButtonDefaults.buttonColors(containerColor = KoriTheme.colors.danger)
+                    } else ButtonDefaults.buttonColors(),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("admin_note_confirm_button")
+                ) { Text(if (isBangla) "নিশ্চিত করুন" else "Confirm") }
             },
             dismissButton = {
                 TextButton(onClick = { noteTarget = null }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("Cancel")
+                    Text(if (isBangla) "বাতিল" else "Cancel")
                 }
+            }
+        )
+    }
+
+    previewScreenshotUrl?.let { imgSrc ->
+        var scale by remember(imgSrc) { mutableFloatStateOf(1f) }
+        var offset by remember(imgSrc) { mutableStateOf(Offset.Zero) }
+        val zoomPercent = (scale * 100).toInt()
+
+        AlertDialog(
+            onDismissRequest = { previewScreenshotUrl = null },
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(if (isBangla) "প্রুফ স্ক্রিনশট" else "Proof Screenshot")
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Text(
+                            text = "$zoomPercent%",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 220.dp, max = 380.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clipToBounds()
+                            .pointerInput(imgSrc) {
+                                detectTapGestures(
+                                    onDoubleTap = {
+                                        if (scale > 1.2f) {
+                                            scale = 1f
+                                            offset = Offset.Zero
+                                        } else {
+                                            scale = 2.5f
+                                        }
+                                    }
+                                )
+                            }
+                            .pointerInput(imgSrc) {
+                                detectTransformGestures { _, pan, zoom, _ ->
+                                    val newScale = (scale * zoom).coerceIn(1f, 4f)
+                                    scale = newScale
+                                    offset = if (newScale > 1f) {
+                                        Offset(
+                                            x = (offset.x + pan.x).coerceIn(-600f, 600f),
+                                            y = (offset.y + pan.y).coerceIn(-600f, 600f)
+                                        )
+                                    } else Offset.Zero
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        BrandingImage(
+                            source = imgSrc,
+                            fallbackRes = null,
+                            contentDescription = "Full task proof screenshot preview",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer(
+                                    scaleX = scale,
+                                    scaleY = scale,
+                                    translationX = offset.x,
+                                    translationY = offset.y
+                                )
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isBangla) "জুম করতে দুই আঙুলে টানুন বা ডাবল-ট্যাপ করুন" else "Pinch or double-tap to zoom",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = KoriTheme.colors.textSecondary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row {
+                            IconButton(
+                                onClick = {
+                                    scale = (scale - 0.5f).coerceAtLeast(1f)
+                                    if (scale == 1f) offset = Offset.Zero
+                                },
+                                modifier = Modifier.testTag("proof_zoom_out_button")
+                            ) {
+                                Icon(Icons.Rounded.ZoomOut, contentDescription = "Zoom out")
+                            }
+                            IconButton(
+                                onClick = { scale = (scale + 0.5f).coerceAtMost(4f) },
+                                modifier = Modifier.testTag("proof_zoom_in_button")
+                            ) {
+                                Icon(Icons.Rounded.ZoomIn, contentDescription = "Zoom in")
+                            }
+                            IconButton(
+                                onClick = {
+                                    scale = 1f
+                                    offset = Offset.Zero
+                                },
+                                modifier = Modifier.testTag("proof_zoom_reset_button")
+                            ) {
+                                Icon(Icons.Rounded.RestartAlt, contentDescription = "Reset zoom")
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { previewScreenshotUrl = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text(if (isBangla) "বন্ধ করুন" else "Close") }
             }
         )
     }

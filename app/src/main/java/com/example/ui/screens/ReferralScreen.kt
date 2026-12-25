@@ -62,6 +62,7 @@ import com.example.data.model.UserProfile
 import com.example.ui.components.BrandingImage
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.KoriCard
+import com.example.data.model.AppConfig
 import com.example.ui.components.MetricPill
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusBadge
@@ -73,6 +74,7 @@ fun ReferralScreen(
     profile: UserProfile?,
     referrals: List<ReferralRecord>,
     referralHeroBanner: String = "",
+    appConfig: AppConfig = AppConfig(),
     isBusy: Boolean,
     isGuestMode: Boolean = false,
     onRequestLogin: () -> Unit = {},
@@ -148,8 +150,9 @@ fun ReferralScreen(
                         .padding(20.dp)
                         .fillMaxWidth(0.72f)
                 ) {
+                    val liveBonus = if (appConfig.referralBonusAmount > 0.0) appConfig.referralBonusAmount else AppDefaults.REFERRAL_BONUS_AMOUNT
                     Text(
-                        text = strings.referralHeroTitleFormat.format(AppDefaults.formatCurrency(AppDefaults.REFERRAL_BONUS_AMOUNT)),
+                        text = strings.referralHeroTitleFormat.format(AppDefaults.formatCurrency(liveBonus)),
                         style = MaterialTheme.typography.headlineMedium,
                         color = Color.White,
                         fontWeight = FontWeight.ExtraBold

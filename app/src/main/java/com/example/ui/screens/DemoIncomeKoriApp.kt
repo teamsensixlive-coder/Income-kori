@@ -109,6 +109,7 @@ fun DemoIncomeKoriApp(
     themeMode: ThemeMode,
     language: AppLanguage = LocalAppLanguage.current,
     branding: AppBranding = AppBranding(),
+    startOnAdmin: Boolean = false,
     onSaveBranding: (AppBranding) -> Unit = {},
     onChangeTheme: (ThemeMode) -> Unit,
     onChangeLanguage: (AppLanguage) -> Unit = {},
@@ -197,6 +198,17 @@ fun DemoIncomeKoriApp(
         mutableStateOf(
             listOf(
                 TaskSubmission(
+                    id = "sub_demo_pending_1",
+                    userId = "demo_user_2",
+                    taskId = "task_social_fb",
+                    taskTitle = "Follow Official Facebook Page",
+                    category = "Social Media",
+                    rewardAmount = 15.0,
+                    proofNote = "Followed with @rafiq_bd and liked the pinned post.",
+                    status = "PENDING",
+                    createdAt = nowTs
+                ),
+                TaskSubmission(
                     id = "sub_demo_1",
                     userId = "demo_local",
                     taskId = "task_social_fb",
@@ -215,6 +227,16 @@ fun DemoIncomeKoriApp(
     var withdrawals by remember {
         mutableStateOf(
             listOf(
+                WithdrawalRequest(
+                    id = "wd_demo_pending_1",
+                    userId = "demo_user_2",
+                    method = "Nagad",
+                    paymentNumber = "01812345678",
+                    amount = 200.0,
+                    status = "PENDING",
+                    note = "Personal Nagad account",
+                    createdAt = nowTs
+                ),
                 WithdrawalRequest(
                     id = "wd_demo_1",
                     userId = "demo_local",
@@ -276,7 +298,19 @@ fun DemoIncomeKoriApp(
     }
 
     var selectedCategory by remember { mutableStateOf("All") }
-    var demoTasks by remember { mutableStateOf(AppDefaults.starterTasks) }
+    var demoTasks by remember {
+        mutableStateOf(
+            AppDefaults.starterTasks.mapIndexed { idx, task ->
+                if (idx == 0) {
+                    task.copy(
+                        maxSlots = 50L,
+                        completedSlots = 18L,
+                        steps = "Open the official page link\nFollow and like the pinned post\nTake a clear screenshot and upload it"
+                    )
+                } else task
+            }
+        )
+    }
     var demoSurveys by remember { mutableStateOf(AppDefaults.starterSurveys) }
     var demoAnnouncements by remember { mutableStateOf(AppDefaults.starterAnnouncements) }
     var demoAppConfig by remember {
@@ -288,7 +322,15 @@ fun DemoIncomeKoriApp(
                 dailyEarningGoal = AppDefaults.DAILY_EARNING_GOAL,
                 dailyAdLimit = AdMobConfig.DEFAULT_DAILY_AD_LIMIT.toLong(),
                 adRewardAmount = AdMobConfig.DEFAULT_AD_REWARD_AMOUNT,
-                referralBonusAmount = AppDefaults.REFERRAL_BONUS_AMOUNT
+                referralBonusAmount = AppDefaults.REFERRAL_BONUS_AMOUNT,
+                updateBannerEnabled = true,
+                latestVersionCode = 2L,
+                latestVersionName = "1.1",
+                updateMessage = "Demo preview: Update notice banner controlled by Admin!",
+                updateUrl = "https://github.com",
+                supportTelegramUrl = "https://t.me/incomekori_support",
+                supportWhatsappUrl = "01700000000",
+                supportEmail = AppDefaults.SUPPORT_EMAIL
             )
         )
     }
@@ -489,7 +531,7 @@ fun DemoIncomeKoriApp(
             ) {
                 NavHost(
                     navController = navController,
-                    startDestination = AppRoutes.ROUTE_HOME,
+                    startDestination = if (startOnAdmin) AppRoutes.ROUTE_ADMIN else AppRoutes.ROUTE_HOME,
                     modifier = Modifier
                         .fillMaxSize()
                         .widthIn(max = 720.dp)
@@ -504,6 +546,7 @@ fun DemoIncomeKoriApp(
                             announcements = demoAnnouncements.filter { it.active },
                             unreadNotificationsCount = notifications.count { !it.read },
                             homeHeroBanner = branding.homeHeroBanner,
+                            appConfig = demoAppConfig,
                             isBusy = false,
                             language = language,
                             onChangeLanguage = onChangeLanguage,
@@ -537,6 +580,7 @@ fun DemoIncomeKoriApp(
                             rewardClaims = rewardClaims,
                             surveys = demoSurveys.filter { it.active },
                             isBusy = false,
+                            appConfig = demoAppConfig,
                             onClaimDailyCheckin = { dayNum, reward ->
                                 val todayKey = AppDefaults.todayDateKey()
                                 rewardClaims = listOf(
@@ -627,6 +671,8 @@ fun DemoIncomeKoriApp(
                             withdrawals = withdrawals,
                             transactions = transactions,
                             isBusy = false,
+                            appConfig = demoAppConfig,
+                            onPostMessage = { showDemoFeedback(it) },
                             onSubmitWithdrawal = { method, number, amount, _, note ->
                                 withdrawals = listOf(
                                     WithdrawalRequest(
@@ -659,6 +705,8 @@ fun DemoIncomeKoriApp(
                             onOpenReferral = { navController.navigate(AppRoutes.ROUTE_REFERRAL) },
                             onOpenNotifications = { navController.navigate(AppRoutes.ROUTE_NOTIFICATIONS) },
                             onSignOut = onExitDemo,
+                            appConfig = demoAppConfig,
+                            onPostMessage = { msg -> showDemoFeedback(msg) },
                             showAdminEntry = true,
                             onOpenAdmin = { navController.navigate(AppRoutes.ROUTE_ADMIN) }
                         )
@@ -834,7 +882,11 @@ fun DemoIncomeKoriApp(
                                 showDemoFeedback("Demo Admin: Branding saved locally — exit demo to preview Login screen!")
                             },
                             onPostMessage = { msg -> showDemoFeedback(msg) },
-                            onBack = { navController.popBackStack() }
+                            onBack = {
+                                if (!navController.popBackStack()) {
+                                    onExitDemo()
+                                }
+                            }
                         )
                     }
                     composable(AppRoutes.ROUTE_REFERRAL) {
@@ -842,6 +894,7 @@ fun DemoIncomeKoriApp(
                             profile = profile,
                             referrals = referrals,
                             referralHeroBanner = branding.referralHeroBanner,
+                            appConfig = demoAppConfig,
                             isBusy = false,
                             onApplyReferralCode = { code, ownCode ->
                                 val normalized = code.trim().uppercase()

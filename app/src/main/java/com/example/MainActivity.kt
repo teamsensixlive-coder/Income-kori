@@ -1,9 +1,14 @@
 package com.example
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -64,6 +69,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.config.AdMobConfig
 import com.example.config.AppDefaults
 import com.example.data.firebase.AdminRepository
 import com.example.data.firebase.IncomeKoriRepository
@@ -85,8 +91,14 @@ import com.example.data.model.WithdrawalRequest
 import com.example.data.prefs.AppLanguage
 import com.example.data.prefs.BrandingPreferences
 import com.example.data.prefs.LanguagePreferences
+import com.example.data.prefs.NotificationPreferences
+import com.example.data.prefs.SecurityPreferences
+import com.example.data.prefs.SecuritySettings
 import com.example.data.prefs.ThemeMode
 import com.example.data.prefs.ThemePreferences
+import com.example.notifications.AnnouncementNotifier
+import com.example.ui.components.CelebrationEvent
+import com.example.ui.components.CelebrationOverlay
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.i18n.stringsFor
@@ -101,6 +113,8 @@ import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.ReferralScreen
 import com.example.ui.screens.TasksScreen
 import com.example.ui.screens.WalletScreen
+import com.example.security.SecurityGuard
+import com.example.ui.screens.SecurityShieldScreen
 import com.example.ui.state.AppRoutes
 import com.example.ui.state.UiState
 import com.example.ui.theme.IncomeKoriTheme
@@ -110,7 +124,9 @@ import com.example.ui.viewmodel.IncomeKoriViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
@@ -119,7 +135,15 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!BuildConfig.DEBUG) {
+            window.setFlags(
+                WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_SECURE
+            )
+        }
+        val securityResult = SecurityGuard.evaluate(applicationContext)
         enableEdgeToEdge()
+        AnnouncementNotifier.createChannel(applicationContext)
         val themePrefs = ThemePreferences(applicationContext)
         val brandingPrefs = BrandingPreferences(applicationContext)
         val languagePrefs = LanguagePreferences(applicationContext)
@@ -141,7 +165,13 @@ class MainActivity : ComponentActivity() {
                 LocalAppStrings provides appStrings
             ) {
                 IncomeKoriTheme(darkTheme = useDark) {
-                    AppRoot(
+                    if (securityResult.isBlocked) {
+                        SecurityShieldScreen(
+                            threat = securityResult.threat,
+                            onExit = { finishAffinity() }
+                        )
+                    } else {
+                        AppRoot(
                         themeMode = themeMode,
                         language = language,
                         useDark = useDark,
@@ -158,10 +188,11 @@ class MainActivity : ComponentActivity() {
                         onChangeTheme = { mode ->
                             scope.launch { themePrefs.setThemeMode(mode) }
                         },
-                        onChangeLanguage = { lang ->
-                            scope.launch { languagePrefs.setLanguage(lang) }
-                        }
-                    )
+                            onChangeLanguage = { lang ->
+                                scope.launch { languagePrefs.setLanguage(lang) }
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -196,10 +227,31 @@ private fun AppRoot(
     onChangeLanguage: (AppLanguage) -> Unit,
 ) {
     val context = LocalContext.current
+    val notificationPrefs = remember(context) { NotificationPreferences(context.applicationContext) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        // Permission result handled gracefully; alerts automatically appear once granted.
+    }
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var isDemoMode by remember { mutableStateOf(false) }
+    var openDemoAdmin by remember { mutableStateOf(false) }
     var showLogin by remember { mutableStateOf(false) }
+    var stayInOnboarding by remember { mutableStateOf(false) }
+    var openTasksOnEnter by remember { mutableStateOf(false) }
     var remoteBranding by remember { mutableStateOf<AppBranding?>(null) }
+    var remoteAppConfig by remember { mutableStateOf(AppConfig()) }
+
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !AnnouncementNotifier.hasNotificationPermission(context) &&
+            !notificationPrefs.hasAskedPermission()
+        ) {
+            notificationPrefs.markPermissionAsked()
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     LaunchedEffect(Unit) {
         // Let the first frame finish SurfaceSyncGroup before initializing Firestore.
@@ -230,12 +282,81 @@ private fun AppRoot(
         }
     }
 
+    // Live observer for non-PII global config (app update banner & maintenance notice).
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        try {
+            val dbId = context.getString(R.string.firestore_database_id)
+            val db = withContext(Dispatchers.IO) {
+                FirebaseFirestore.getInstance(dbId)
+            }
+            val estimate = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            db.collection("appConfig")
+                .document(AppDefaults.GLOBAL_CONFIG_DOC_ID)
+                .snapshots()
+                .flowOn(Dispatchers.IO)
+                .collect { snap ->
+                    if (snap.exists()) {
+                        snap.toObject(AppConfig::class.java, estimate)?.let { cfg ->
+                            remoteAppConfig = cfg
+                        }
+                    }
+                }
+        } catch (_: Exception) {
+            // Keep default config silently if offline or network is unavailable
+        }
+    }
+
+    // Real-time listener so every user receives new admin announcements in the Android notification bar.
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        try {
+            val dbId = context.getString(R.string.firestore_database_id)
+            val db = withContext(Dispatchers.IO) {
+                FirebaseFirestore.getInstance(dbId)
+            }
+            val estimate = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            db.collection("announcements")
+                .snapshots()
+                .flowOn(Dispatchers.IO)
+                .collect { snapshot ->
+                    val active = snapshot.toObjects(Announcement::class.java, estimate)
+                        .filter { it.active && it.id.isNotBlank() }
+                    val seeded = notificationPrefs.isSeeded()
+                    val seenIds = notificationPrefs.getSeenAnnouncementIds()
+                    if (!seeded) {
+                        // Seed existing announcements silently on first install to avoid spamming old alerts.
+                        notificationPrefs.markAnnouncementsSeen(
+                            ids = active.map { it.id },
+                            markSeeded = true
+                        )
+                    } else {
+                        val fresh = active.filter { it.id !in seenIds }
+                        if (fresh.isNotEmpty()) {
+                            fresh.forEach { ann ->
+                                AnnouncementNotifier.showAnnouncement(
+                                    context = context.applicationContext,
+                                    announcementId = ann.id,
+                                    title = ann.title,
+                                    message = ann.message,
+                                    isImportant = ann.priority.equals("IMPORTANT", ignoreCase = true)
+                                )
+                            }
+                            notificationPrefs.markAnnouncementsSeen(fresh.map { it.id })
+                        }
+                    }
+                }
+        } catch (_: Exception) {
+            // Announcement alerts fail silently if offline or network is unavailable
+        }
+    }
+
     val effectiveBranding = remoteBranding ?: cachedBranding
 
-    DisposableEffect(Unit) {
+    DisposableEffect(stayInOnboarding) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
             currentUser = auth.currentUser
-            if (auth.currentUser != null) {
+            if (auth.currentUser != null && !stayInOnboarding) {
                 isDemoMode = false
                 showLogin = false
             }
@@ -247,12 +368,14 @@ private fun AppRoot(
     }
 
     val modeKey = when {
+        showLogin && stayInOnboarding -> "login"
+        isDemoMode -> "demo"
         currentUser != null -> "auth_${currentUser!!.uid}"
         showLogin -> "login"
-        isDemoMode -> "demo"
         else -> "guest"
     }
-    val isDarkBars = if (modeKey == "login") true else useDark
+    // New Auth & Onboarding screens use a light lavender background (#F5F3FC), so force dark system bar icons.
+    val isDarkBars = if (modeKey == "login") false else useDark
     LaunchedEffect(isDarkBars) {
         onUpdateSystemBars(isDarkBars)
     }
@@ -264,23 +387,40 @@ private fun AppRoot(
                     branding = effectiveBranding,
                     language = language,
                     onChangeLanguage = onChangeLanguage,
-                    onBack = { showLogin = false },
+                    onBack = {
+                        stayInOnboarding = false
+                        showLogin = false
+                    },
+                    onStartOnboarding = {
+                        stayInOnboarding = true
+                    },
                     onAuthSuccess = {
+                        stayInOnboarding = false
+                        openTasksOnEnter = false
+                        showLogin = false
+                        isDemoMode = false
+                        currentUser = Firebase.auth.currentUser
+                    },
+                    onFinishOnboarding = { openFirstTask ->
+                        stayInOnboarding = false
+                        openTasksOnEnter = openFirstTask
                         showLogin = false
                         isDemoMode = false
                         currentUser = Firebase.auth.currentUser
                     },
                     onEnterDemoMode = {
+                        stayInOnboarding = false
                         showLogin = false
                         isDemoMode = false
                     }
                 )
             }
-            activeMode == "demo" -> {
+            activeMode == "demo" && BuildConfig.DEBUG -> {
                 DemoIncomeKoriApp(
                     themeMode = themeMode,
                     language = language,
                     branding = effectiveBranding,
+                    startOnAdmin = openDemoAdmin,
                     onSaveBranding = { updated ->
                         remoteBranding = updated
                         onPersistBranding(updated)
@@ -289,7 +429,7 @@ private fun AppRoot(
                     onChangeLanguage = onChangeLanguage,
                     onExitDemo = {
                         isDemoMode = false
-                        showLogin = true
+                        openDemoAdmin = false
                     }
                 )
             }
@@ -297,9 +437,16 @@ private fun AppRoot(
                 GuestIncomeKoriApp(
                     themeMode = themeMode,
                     branding = effectiveBranding,
+                    appConfig = remoteAppConfig,
                     onChangeTheme = onChangeTheme,
                     onChangeLanguage = onChangeLanguage,
-                    onRequestLogin = { showLogin = true }
+                    onRequestLogin = { showLogin = true },
+                    onOpenDemoAdmin = if (BuildConfig.DEBUG) {
+                        {
+                            openDemoAdmin = true
+                            isDemoMode = true
+                        }
+                    } else null
                 )
             }
             else -> {
@@ -310,12 +457,21 @@ private fun AppRoot(
                         themeMode = themeMode,
                         language = language,
                         branding = effectiveBranding,
+                        appConfig = remoteAppConfig,
+                        startOnTasks = openTasksOnEnter,
+                        onConsumedStartOnTasks = { openTasksOnEnter = false },
                         onPersistBranding = { updated ->
                             remoteBranding = updated
                             onPersistBranding(updated)
                         },
                         onChangeTheme = onChangeTheme,
-                        onChangeLanguage = onChangeLanguage
+                        onChangeLanguage = onChangeLanguage,
+                        onOpenDemoAdmin = if (BuildConfig.DEBUG) {
+                            {
+                                openDemoAdmin = true
+                                isDemoMode = true
+                            }
+                        } else null
                     )
                 }
             }
@@ -329,14 +485,20 @@ private fun AuthenticatedIncomeKoriApp(
     themeMode: ThemeMode,
     language: AppLanguage,
     branding: AppBranding,
+    appConfig: AppConfig = AppConfig(),
+    startOnTasks: Boolean = false,
+    onConsumedStartOnTasks: () -> Unit = {},
     onPersistBranding: (AppBranding) -> Unit,
     onChangeTheme: (ThemeMode) -> Unit,
     onChangeLanguage: (AppLanguage) -> Unit,
+    onOpenDemoAdmin: (() -> Unit)? = null,
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val securityPrefs = remember(context) { SecurityPreferences(context.applicationContext) }
+    val securitySettings by securityPrefs.settingsFlow.collectAsStateWithLifecycle(initialValue = SecuritySettings())
 
     val viewModel: IncomeKoriViewModel = viewModel(
         key = currentUserId,
@@ -388,6 +550,28 @@ private fun AuthenticatedIncomeKoriApp(
     val showBottomBar = mainTabs.any { it.route == currentRoute }
 
     val snackbarHostState = remember { SnackbarHostState() }
+    var celebrationEvent by remember { mutableStateOf<CelebrationEvent?>(null) }
+    var lastKnownEarned by remember(currentUserId) { mutableStateOf<Double?>(null) }
+    val isBangla = language == AppLanguage.BANGLA
+
+    LaunchedEffect(walletState) {
+        val loaded = (walletState as? UiState.Success)?.data ?: return@LaunchedEffect
+        val prev = lastKnownEarned
+        if (prev != null && loaded.totalEarned > prev + 0.01) {
+            val diff = loaded.totalEarned - prev
+            celebrationEvent = CelebrationEvent(
+                title = if (isBangla) "অভিনন্দন! ব্যালেন্স যোগ হয়েছে" else "Balance Credited!",
+                subtitle = if (isBangla) {
+                    "আপনার ওয়ালেটে নতুন আয় যুক্ত হয়েছে। এভাবেই চালিয়ে যান!"
+                } else {
+                    "New earnings just landed in your wallet. Keep it up!"
+                },
+                amountText = "+${AppDefaults.formatCurrency(diff)}"
+            )
+        }
+        lastKnownEarned = loaded.totalEarned
+    }
+
     LaunchedEffect(feedback) {
         feedback?.let { msg ->
             snackbarHostState.showSnackbar(msg.message)
@@ -405,6 +589,14 @@ private fun AuthenticatedIncomeKoriApp(
         }
     }
 
+    LaunchedEffect(startOnTasks) {
+        if (startOnTasks) {
+            navigateTopTab(AppRoutes.ROUTE_TASKS)
+            onConsumedStartOnTasks()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -487,10 +679,18 @@ private fun AuthenticatedIncomeKoriApp(
                         announcements = announcements,
                         unreadNotificationsCount = unreadCount,
                         homeHeroBanner = branding.homeHeroBanner,
+                        appConfig = appConfig,
                         isBusy = isBusy,
                         language = language,
                         onChangeLanguage = onChangeLanguage,
-                        onClaimDailyCheckin = viewModel::claimDailyCheckin,
+                        onClaimDailyCheckin = { day, reward ->
+                            viewModel.claimDailyCheckin(day, reward)
+                            celebrationEvent = CelebrationEvent(
+                                title = if (isBangla) "চেক-ইন সফল হয়েছে!" else "Daily Check-in Claimed!",
+                                subtitle = if (isBangla) "দিন $day বোনাস যাচাইয়ের জন্য জমা হয়েছে।" else "Day $day bonus submitted for verification.",
+                                amountText = "+${AppDefaults.formatCurrency(reward)}"
+                            )
+                        },
                         onOpenNotifications = { navController.navigate(AppRoutes.ROUTE_NOTIFICATIONS) },
                         onOpenReferral = { navController.navigate(AppRoutes.ROUTE_REFERRAL) },
                         onNavigateEarn = { navigateTopTab(AppRoutes.ROUTE_EARN) },
@@ -505,9 +705,32 @@ private fun AuthenticatedIncomeKoriApp(
                         rewardClaims = rewardClaims,
                         surveys = surveys,
                         isBusy = isBusy,
-                        onClaimDailyCheckin = viewModel::claimDailyCheckin,
-                        onSubmitAdReward = viewModel::submitAdReward,
-                        onSubmitSurvey = viewModel::submitSurvey
+                        appConfig = appConfig,
+                        onClaimDailyCheckin = { day, reward ->
+                            viewModel.claimDailyCheckin(day, reward)
+                            celebrationEvent = CelebrationEvent(
+                                title = if (isBangla) "চেক-ইন সফল হয়েছে!" else "Daily Check-in Claimed!",
+                                subtitle = if (isBangla) "দিন $day বোনাস যাচাইয়ের জন্য জমা হয়েছে।" else "Day $day bonus submitted for verification.",
+                                amountText = "+${AppDefaults.formatCurrency(reward)}"
+                            )
+                        },
+                        onSubmitAdReward = { adsToday, limit ->
+                            viewModel.submitAdReward(adsToday, limit)
+                            val reward = if (appConfig.adRewardAmount > 0.0) appConfig.adRewardAmount else AdMobConfig.DEFAULT_AD_REWARD_AMOUNT
+                            celebrationEvent = CelebrationEvent(
+                                title = if (isBangla) "বিজ্ঞাপন রিওয়ার্ড জমা হয়েছে!" else "Ad Reward Submitted!",
+                                subtitle = if (isBangla) "যাচাই শেষ হলেই ব্যালেন্সে যোগ হবে।" else "Reward credits once verified.",
+                                amountText = "+${AppDefaults.formatCurrency(reward)}"
+                            )
+                        },
+                        onSubmitSurvey = { survey, summary ->
+                            viewModel.submitSurvey(survey, summary)
+                            celebrationEvent = CelebrationEvent(
+                                title = if (isBangla) "সার্ভে সম্পন্ন হয়েছে!" else "Survey Completed!",
+                                subtitle = if (isBangla) "${survey.title} রিভিউর জন্য জমা হয়েছে।" else "${survey.title} submitted for review.",
+                                amountText = "+${AppDefaults.formatCurrency(survey.rewardAmount)}"
+                            )
+                        }
                     )
                 }
                 composable(AppRoutes.ROUTE_TASKS) {
@@ -517,7 +740,14 @@ private fun AuthenticatedIncomeKoriApp(
                         selectedCategory = selectedCategory,
                         isBusy = isBusy,
                         onSelectCategory = viewModel::selectTaskCategory,
-                        onSubmitProof = viewModel::submitTaskProof,
+                        onSubmitProof = { task, note, url ->
+                            viewModel.submitTaskProof(task, note, url)
+                            celebrationEvent = CelebrationEvent(
+                                title = if (isBangla) "টাস্ক প্রুফ জমা হয়েছে!" else "Task Proof Submitted!",
+                                subtitle = if (isBangla) "অ্যাডমিন যাচাই করে অনুমোদন দিলে আয় ব্যালেন্সে যোগ হবে।" else "Your proof is under review. Reward credits once approved.",
+                                amountText = "+${AppDefaults.formatCurrency(task.rewardAmount)}"
+                            )
+                        },
                         onPostMessage = viewModel::postFeedback
                     )
                 }
@@ -528,7 +758,21 @@ private fun AuthenticatedIncomeKoriApp(
                         withdrawals = withdrawals,
                         transactions = transactions,
                         isBusy = isBusy,
-                        onSubmitWithdrawal = viewModel::submitWithdrawal
+                        appConfig = appConfig,
+                        preferredMethod = securitySettings.payoutPreference.method,
+                        preferredAccountNumber = securitySettings.payoutPreference.accountNumber,
+                        hasWithdrawalPin = securitySettings.hasPin,
+                        pinLockoutRemainingSeconds = securitySettings.pinLockoutRemainingSeconds,
+                        onVerifyPin = { enteredPin -> securityPrefs.verifyPin(enteredPin) },
+                        onPostMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                        onSubmitWithdrawal = { method, number, amount, avail, note ->
+                            viewModel.submitWithdrawal(method, number, amount, avail, note)
+                            celebrationEvent = CelebrationEvent(
+                                title = if (isBangla) "উইথড্র রিকোয়েস্ট সফল!" else "Withdrawal Requested!",
+                                subtitle = if (isBangla) "$method ($number) নম্বরে পেমেন্ট প্রক্রিয়াধীন।" else "Your $method payout to $number is queued for review.",
+                                amountText = AppDefaults.formatCurrency(amount)
+                            )
+                        }
                     )
                 }
                 composable(AppRoutes.ROUTE_PROFILE) {
@@ -545,10 +789,37 @@ private fun AuthenticatedIncomeKoriApp(
                         onSignOut = {
                             signOutUser(credentialManager, scope)
                         },
+                        hasWithdrawalPin = securitySettings.hasPin,
+                        pinLockoutRemainingSeconds = securitySettings.pinLockoutRemainingSeconds,
+                        biometricEnabled = securitySettings.biometricEnabled,
+                        appConfig = appConfig,
+                        onPostMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                        onToggleBiometric = { enabled ->
+                            scope.launch {
+                                securityPrefs.setBiometricEnabled(enabled)
+                                val msg = if (language == AppLanguage.BANGLA) {
+                                    if (enabled) "ফিঙ্গারপ্রিন্ট লগইন চালু হয়েছে।" else "ফিঙ্গারপ্রিন্ট লগইন বন্ধ করা হয়েছে।"
+                                } else {
+                                    if (enabled) "Fingerprint login enabled." else "Fingerprint login disabled."
+                                }
+                                snackbarHostState.showSnackbar(msg)
+                            }
+                        },
+                        onVerifyCurrentPin = { pin -> securityPrefs.verifyPin(pin) },
+                        onSaveNewPin = { newPin ->
+                            securityPrefs.setPin(newPin)
+                            val msg = if (language == AppLanguage.BANGLA) {
+                                "পেআউট PIN সফলভাবে আপডেট হয়েছে।"
+                            } else {
+                                "Payout PIN updated successfully."
+                            }
+                            snackbarHostState.showSnackbar(msg)
+                        },
                         showAdminEntry = isAdminUser,
                         onOpenAdmin = if (isAdminUser) {
                             { navController.navigate(AppRoutes.ROUTE_ADMIN) }
-                        } else null
+                        } else null,
+                        onOpenDemoAdmin = if (!isAdminUser && BuildConfig.DEBUG) onOpenDemoAdmin else null
                     )
                 }
                 if (isAdminUser) {
@@ -632,6 +903,7 @@ private fun AuthenticatedIncomeKoriApp(
                         profile = profile,
                         referrals = referrals,
                         referralHeroBanner = branding.referralHeroBanner,
+                        appConfig = appConfig,
                         isBusy = isBusy,
                         onApplyReferralCode = viewModel::applyReferralCode,
                         onPostMessage = viewModel::postFeedback,
@@ -648,5 +920,10 @@ private fun AuthenticatedIncomeKoriApp(
                 }
             }
         }
+    }
+    CelebrationOverlay(
+        event = celebrationEvent,
+        onDismiss = { celebrationEvent = null }
+    )
     }
 }

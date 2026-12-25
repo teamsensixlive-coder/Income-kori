@@ -180,8 +180,9 @@ fun AdminManageTab(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
+                                        val slotSummary = if (task.maxSlots > 0L) " • ${task.completedSlots}/${task.maxSlots} slots" else ""
                                         Text(
-                                            text = "${task.category} • +${AppDefaults.formatCurrency(task.rewardAmount)} • ~${task.estimatedMinutes}m",
+                                            text = "${task.category} • +${AppDefaults.formatCurrency(task.rewardAmount)} • ~${task.estimatedMinutes}m$slotSummary",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = KoriTheme.colors.success,
                                             maxLines = 1,
@@ -407,9 +408,11 @@ private fun TaskEditorDialog(initial: CatalogTask, onDismiss: () -> Unit, onSave
     var category by remember { mutableStateOf(initial.category.ifBlank { "Social Media" }) }
     var reward by remember { mutableStateOf(initial.rewardAmount.toInt().toString()) }
     var minutes by remember { mutableStateOf(initial.estimatedMinutes.toString()) }
+    var maxSlots by remember { mutableStateOf(if (initial.maxSlots > 0L) initial.maxSlots.toString() else "") }
     var actionUrl by remember { mutableStateOf(initial.actionUrl) }
     var desc by remember { mutableStateOf(initial.description) }
     var req by remember { mutableStateOf(initial.requirements) }
+    var steps by remember { mutableStateOf(initial.steps) }
     var manualReview by remember { mutableStateOf(initial.requiresManualReview) }
     val categories = remember { AppDefaults.TASK_CATEGORIES.filter { it != "All" } }
 
@@ -450,7 +453,24 @@ private fun TaskEditorDialog(initial: CatalogTask, onDismiss: () -> Unit, onSave
                         modifier = Modifier.weight(1f)
                     )
                 }
+                OutlinedTextField(
+                    value = maxSlots,
+                    onValueChange = { if (it.all(Char::isDigit) && it.length <= 6) maxSlots = it },
+                    label = { Text("Max Slots (blank / 0 = Unlimited)") },
+                    placeholder = { Text("e.g. 50") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
                 OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Description") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = steps,
+                    onValueChange = { if (it.length <= 1000) steps = it },
+                    label = { Text("Step-by-Step Instructions (one per line)") },
+                    placeholder = { Text("Open the link\nFollow / complete the action\nTake a clear screenshot") },
+                    minLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 OutlinedTextField(value = req, onValueChange = { req = it }, label = { Text("Proof Requirements") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = actionUrl, onValueChange = { actionUrl = it }, label = { Text("Action URL (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -468,8 +488,10 @@ private fun TaskEditorDialog(initial: CatalogTask, onDismiss: () -> Unit, onSave
                             category = category,
                             rewardAmount = reward.toDoubleOrNull() ?: 10.0,
                             estimatedMinutes = (minutes.toLongOrNull() ?: 3L).coerceIn(1L, 120L),
+                            maxSlots = (maxSlots.toLongOrNull() ?: 0L).coerceIn(0L, 100_000L),
                             actionUrl = actionUrl.trim(),
                             description = desc.trim().ifBlank { title.trim() },
+                            steps = steps.trim(),
                             requirements = req.trim().ifBlank { "Submit confirmation note." },
                             requiresManualReview = manualReview
                         )

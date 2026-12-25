@@ -11,6 +11,7 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.NoCredentialException
+import com.example.BuildConfig
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -132,18 +133,18 @@ fun onGoogleSignInClicked(
                 onAuthError("Unexpected credential type received. Please try again.")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w(AUTH_TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            if (BuildConfig.DEBUG) Log.w(AUTH_TAG, "Google Sign-In cancelled")
             onAuthCancelled()
         } catch (e: NoCredentialException) {
-            Log.w(AUTH_TAG, "No Google account available on device: ${e.message}", e)
+            if (BuildConfig.DEBUG) Log.w(AUTH_TAG, "No Google account available")
             onAuthError("No Google account found on this device/emulator. Add a Gmail account in Settings, or tap Explore Demo Preview below.")
         } catch (e: GetCredentialProviderConfigurationException) {
-            Log.w(AUTH_TAG, "Google Play Services credential provider unavailable: ${e.message}", e)
+            if (BuildConfig.DEBUG) Log.w(AUTH_TAG, "Credential provider unavailable")
             onAuthError("Google Sign-In service is unavailable on this device. You can use Explore Demo Preview below to view the app.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(AUTH_TAG, "Google Sign-In failed", e)
+            if (BuildConfig.DEBUG) Log.e(AUTH_TAG, "Google Sign-In failed", e)
             onAuthError(e.localizedMessage ?: "Google Sign-In failed. Please try again or use Explore Demo Preview below.")
         }
     }
@@ -159,7 +160,7 @@ fun signOutUser(
             try {
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
-                Log.w(AUTH_TAG, "Failed to clear credential state: ${e.message}")
+                if (BuildConfig.DEBUG) Log.w(AUTH_TAG, "Failed to clear credential state")
             } finally {
                 Firebase.auth.signOut()
                 onSignOutComplete()
@@ -300,4 +301,244 @@ fun sendPasswordReset(
         }
     }
 }
+
+/**
+ * Normalizes a valid 11-digit Bangladesh mobile number (01XXXXXXXXX) to E.164 (+8801XXXXXXXXX).
+ * Returns null if invalid.
+ */
+fun normalizeBangladeshPhone(raw: String): String? {
+    val digits = raw.filter { it.isDigit() }
+    return when {
+        digits.length == 11 && digits.startsWith("01") && digits[2] in '3'..'9' -> "+88$digits"
+        digits.length == 13 && digits.startsWith("8801") && digits[4] in '3'..'9' -> "+$digits"
+        else -> null
+    }
+}
+
+/**
+ * Formats a Bangladesh phone number as 01XXX-XXXXXX for masked verification subtitles.
+ */
+fun formatMaskedBdPhone(raw: String): String {
+    val digits = raw.filter { it.isDigit() }
+    val local = if (digits.startsWith("880") && digits.length >= 13) digits.drop(2) else digits
+    return if (local.length == 11) {
+        "${local.take(3)}XX-XXX${local.takeLast(3)}"
+    } else {
+        "01XXX-XXXXXX"
+    }
+}
+
+/**
+ * Starts real Firebase PhoneAuth SMS OTP verification.
+ */
+fun startPhoneVerification(
+    context: Context,
+    phoneRaw: String,
+    resendToken: com.google.firebase.auth.PhoneAuthProvider.ForceResendingToken? = null,
+    onCodeSent: (verificationId: String, token: com.google.firebase.auth.PhoneAuthProvider.ForceResendingToken) -> Unit,
+    onAutoVerified: () -> Unit,
+    onError: (String) -> Unit,
+    scope: CoroutineScope,
+) {
+    val activity = context.findActivity() ?: run {
+        onError("Unable to start SMS verification without an active screen.")
+        return
+    }
+    val e164 = normalizeBangladeshPhone(phoneRaw) ?: run {
+        onError("Enter a valid 11-digit mobile number starting with 01.")
+        return
+    }
+    val callbacks = object : com.google.firebase.auth.PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
+        override fun onVerificationCompleted(credential: com.google.firebase.auth.PhoneAuthCredential) {
+            scope.launch {
+                try {
+                    val user = Firebase.auth.currentUser
+                    if (user != null) {
+                        user.linkWithCredential(credential).await()
+                    } else {
+                        Firebase.auth.signInWithCredential(credential).await()
+                    }
+                    onAutoVerified()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: FirebaseAuthException) {
+                    if (e.errorCode == "ERROR_PROVIDER_ALREADY_LINKED" || e.errorCode == "ERROR_CREDENTIAL_ALREADY_IN_USE") {
+                        onAutoVerified()
+                    } else {
+                        onError(e.localizedMessage ?: "Auto verification failed. Please enter the code manually.")
+                    }
+                } catch (e: Exception) {
+                    onError(e.localizedMessage ?: "Auto verification failed. Please enter the code manually.")
+                }
+            }
+        }
+
+        override fun onVerificationFailed(e: com.google.firebase.FirebaseException) {
+            val message = when (e) {
+                is FirebaseAuthException -> when (e.errorCode) {
+                    "ERROR_OPERATION_NOT_ALLOWED" ->
+                        "Phone SMS login is not enabled in Firebase Console yet. You can skip phone OTP and finish setup with Gmail."
+                    "ERROR_INVALID_PHONE_NUMBER" ->
+                        "Invalid Bangladesh mobile number format."
+                    "ERROR_TOO_MANY_REQUESTS" ->
+                        "Too many SMS attempts. Please wait a bit or continue with Gmail."
+                    else -> e.localizedMessage ?: "SMS verification unavailable right now."
+                }
+                else -> e.localizedMessage ?: "SMS verification unavailable on this device."
+            }
+            onError(message)
+        }
+
+        override fun onCodeSent(
+            verificationId: String,
+            token: com.google.firebase.auth.PhoneAuthProvider.ForceResendingToken,
+        ) {
+            onCodeSent(verificationId, token)
+        }
+    }
+
+    val optionsBuilder = com.google.firebase.auth.PhoneAuthOptions.newBuilder(Firebase.auth)
+        .setPhoneNumber(e164)
+        .setTimeout(60L, java.util.concurrent.TimeUnit.SECONDS)
+        .setActivity(activity)
+        .setCallbacks(callbacks)
+    if (resendToken != null) {
+        optionsBuilder.setForceResendingToken(resendToken)
+    }
+    try {
+        com.google.firebase.auth.PhoneAuthProvider.verifyPhoneNumber(optionsBuilder.build())
+    } catch (e: Exception) {
+        onError(e.localizedMessage ?: "Unable to request SMS code right now.")
+    }
+}
+
+/**
+ * Verifies a 6-digit SMS OTP code against Firebase Auth (links to current email account if signed in).
+ */
+fun verifyPhoneOtpCode(
+    verificationId: String,
+    smsCode: String,
+    onSuccess: () -> Unit,
+    onError: (String) -> Unit,
+    scope: CoroutineScope,
+) {
+    val cleanCode = smsCode.filter { it.isDigit() }
+    if (cleanCode.length != 6) {
+        onError("Enter the 6-digit code sent to your phone.")
+        return
+    }
+    scope.launch {
+        try {
+            val credential = com.google.firebase.auth.PhoneAuthProvider.getCredential(verificationId, cleanCode)
+            val user = Firebase.auth.currentUser
+            if (user != null) {
+                user.linkWithCredential(credential).await()
+            } else {
+                Firebase.auth.signInWithCredential(credential).await()
+            }
+            onSuccess()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FirebaseAuthException) {
+            val friendly = when (e.errorCode) {
+                "ERROR_INVALID_VERIFICATION_CODE" -> "Incorrect 6-digit code. Please check the SMS and try again."
+                "ERROR_SESSION_EXPIRED" -> "Verification code expired. Please resend a new code."
+                "ERROR_PROVIDER_ALREADY_LINKED" -> {
+                    onSuccess()
+                    return@launch
+                }
+                "ERROR_CREDENTIAL_ALREADY_IN_USE" -> "This phone number is already linked to another account."
+                else -> e.localizedMessage ?: "Verification failed. Please try again."
+            }
+            onError(friendly)
+        } catch (e: Exception) {
+            onError(e.localizedMessage ?: "Verification failed. Please try again.")
+        }
+    }
+}
+
+/**
+ * Runs native Android BiometricPrompt (API 28+) without requiring FragmentActivity or extra libraries.
+ */
+fun launchBiometricPrompt(
+    context: Context,
+    title: String,
+    subtitle: String,
+    cancelLabel: String,
+    onSuccess: () -> Unit,
+    onError: (String) -> Unit,
+) {
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.P) {
+        onError("Fingerprint login requires Android 9 or newer.")
+        return
+    }
+    val activity = context.findActivity() ?: run {
+        onError("Biometric prompt unavailable right now.")
+        return
+    }
+    val biometricManager = activity.getSystemService(android.hardware.biometrics.BiometricManager::class.java)
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q && biometricManager != null) {
+        val authenticators = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        } else {
+            @Suppress("DEPRECATION")
+            android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK
+        }
+        val canAuth = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            biometricManager.canAuthenticate(authenticators)
+        } else {
+            @Suppress("DEPRECATION")
+            biometricManager.canAuthenticate()
+        }
+        if (canAuth != android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS) {
+            val msg = when (canAuth) {
+                android.hardware.biometrics.BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED ->
+                    "No fingerprint or screen lock enrolled on this phone."
+                android.hardware.biometrics.BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE ->
+                    "No fingerprint sensor detected on this device."
+                else -> "Biometric login is currently unavailable on this device."
+            }
+            onError(msg)
+            return
+        }
+    }
+
+    val cancellationSignal = android.os.CancellationSignal()
+    val builder = android.hardware.biometrics.BiometricPrompt.Builder(activity)
+        .setTitle(title)
+        .setSubtitle(subtitle)
+
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+        builder.setAllowedAuthenticators(
+            android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        )
+    } else {
+        builder.setNegativeButton(cancelLabel, activity.mainExecutor) { _, _ -> }
+    }
+
+    try {
+        builder.build().authenticate(
+            cancellationSignal,
+            activity.mainExecutor,
+            object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult) {
+                    onSuccess()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    if (errorCode != android.hardware.biometrics.BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED &&
+                        errorCode != android.hardware.biometrics.BiometricPrompt.BIOMETRIC_ERROR_CANCELED
+                    ) {
+                        onError(errString.toString())
+                    }
+                }
+            }
+        )
+    } catch (e: Exception) {
+        onError(e.localizedMessage ?: "Unable to open fingerprint prompt.")
+    }
+}
+
 

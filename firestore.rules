@@ -112,7 +112,7 @@ service cloud.firestore {
         data.category is string && data.category.size() >= 2 && data.category.size() <= 40 &&
         data.rewardAmount is number && data.rewardAmount > 0 && data.rewardAmount <= 2000 &&
         data.proofNote is string && data.proofNote.size() >= 5 && data.proofNote.size() <= 500 &&
-        (!('proofUrl' in data) || isValidOptionalUrl(data.proofUrl)) &&
+        (!('proofUrl' in data) || isValidImageSource(data.proofUrl)) &&
         data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
         (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 300)) &&
         isValidTimestamp(data.createdAt) &&
@@ -297,13 +297,13 @@ service cloud.firestore {
     }
 
     match /announcements/{announcementId} {
-      allow get: if isSignedIn() && isValidId(announcementId);
-      allow list: if isSignedIn();
+      allow get: if isValidId(announcementId);
+      allow list: if true;
       allow create, update, delete: if isAdmin();
     }
 
     match /appConfig/{configId} {
-      allow get: if isSignedIn() && isValidId(configId);
+      allow get: if isValidId(configId) && (isSignedIn() || configId == 'global');
       allow list: if isAdmin();
       allow create, update, delete: if isAdmin();
     }

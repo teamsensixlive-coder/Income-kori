@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PendingActions
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,10 +75,12 @@ import com.example.data.model.TaskSubmission
 import com.example.data.model.UserProfile
 import com.example.data.model.WalletSummary
 import com.example.data.model.WithdrawalRequest
+import com.example.data.prefs.AppLanguage
 import com.example.ui.components.GradientActionButton
 import com.example.ui.components.KoriCard
 import com.example.ui.components.MetricPill
 import com.example.ui.components.SectionHeader
+import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.KoriTheme
 
 @Composable
@@ -119,7 +122,13 @@ fun AdminScreen(
     var activeTab by remember { mutableIntStateOf(0) }
     var approvalsInitialQueue by remember { mutableIntStateOf(0) }
     var manageInitialSection by remember { mutableIntStateOf(0) }
-    val tabLabels = listOf("Overview", "Approvals", "Users", "Manage", "Brand")
+    val isBangla = LocalAppLanguage.current == AppLanguage.BANGLA
+    val tabKeys = listOf("overview", "approvals", "users", "manage", "brand")
+    val tabLabels = if (isBangla) {
+        listOf("ওভারভিউ", "অনুমোদন", "ইউজার", "ম্যানেজ", "ব্র্যান্ড")
+    } else {
+        listOf("Overview", "Approvals", "Users", "Manage", "Brand")
+    }
 
     val pendingWithdrawals = remember(withdrawals) { withdrawals.filter { it.status == "PENDING" } }
     val pendingTasks = remember(submissions) { submissions.filter { it.status == "PENDING" } }
@@ -157,7 +166,7 @@ fun AdminScreen(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "Admin Console",
+                        text = if (isBangla) "অ্যাডমিন কনসোল" else "Admin Console",
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
@@ -180,9 +189,9 @@ fun AdminScreen(
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = when {
-                            appConfig.maintenanceMode -> "Maintenance Mode Active"
-                            isDemoMode -> "Demo Preview • Local data"
-                            else -> "Live Firestore • Operational"
+                            appConfig.maintenanceMode -> if (isBangla) "রক্ষণাবেক্ষণ মোড চালু" else "Maintenance Mode Active"
+                            isDemoMode -> if (isBangla) "ডেমো প্রিভিউ • লোকাল ডেটা" else "Demo Preview • Local data"
+                            else -> if (isBangla) "লাইভ সার্ভার • সচল" else "Live Firestore • Operational"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = when {
@@ -205,7 +214,7 @@ fun AdminScreen(
                         .clickable { activeTab = 1 }
                 ) {
                     Text(
-                        text = "$totalPending pending",
+                        text = if (isBangla) "$totalPending টি পেন্ডিং" else "$totalPending pending",
                         style = MaterialTheme.typography.labelSmall,
                         color = KoriTheme.colors.danger,
                         fontWeight = FontWeight.Bold,
@@ -238,7 +247,7 @@ fun AdminScreen(
                             .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .clickable { activeTab = idx }
-                            .testTag("admin_tab_${label.lowercase()}"),
+                            .testTag("admin_tab_${tabKeys.getOrElse(idx) { idx.toString() }}"),
                         shape = RoundedCornerShape(10.dp),
                         color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
                         tonalElevation = if (selected) 1.dp else 0.dp
@@ -354,6 +363,7 @@ private fun AdminOverviewTab(
     onJumpToManage: (Int) -> Unit,
     onJumpToBranding: () -> Unit,
 ) {
+    val isBangla = LocalAppLanguage.current == AppLanguage.BANGLA
     val totalLiability = remember(wallets) { wallets.sumOf { it.availableBalance } }
     val totalPaidOut = remember(wallets) { wallets.sumOf { it.totalWithdrawn } }
     val totalEarnedAll = remember(wallets) { wallets.sumOf { it.totalEarned } }
@@ -374,6 +384,15 @@ private fun AdminOverviewTab(
     var dailyAdLimit by remember(appConfig.dailyAdLimit) { mutableStateOf(appConfig.dailyAdLimit.toString()) }
     var adReward by remember(appConfig.adRewardAmount) { mutableStateOf(appConfig.adRewardAmount.toString()) }
     var referralBonus by remember(appConfig.referralBonusAmount) { mutableStateOf(appConfig.referralBonusAmount.toInt().toString()) }
+    var updateBannerEnabled by remember(appConfig.updateBannerEnabled) { mutableStateOf(appConfig.updateBannerEnabled) }
+    var latestVersionCode by remember(appConfig.latestVersionCode) { mutableStateOf(appConfig.latestVersionCode.toString()) }
+    var latestVersionName by remember(appConfig.latestVersionName) { mutableStateOf(appConfig.latestVersionName) }
+    var updateMessage by remember(appConfig.updateMessage) { mutableStateOf(appConfig.updateMessage) }
+    var updateUrl by remember(appConfig.updateUrl) { mutableStateOf(appConfig.updateUrl) }
+    var forceUpdate by remember(appConfig.forceUpdate) { mutableStateOf(appConfig.forceUpdate) }
+    var supportTelegramUrl by remember(appConfig.supportTelegramUrl) { mutableStateOf(appConfig.supportTelegramUrl) }
+    var supportWhatsappUrl by remember(appConfig.supportWhatsappUrl) { mutableStateOf(appConfig.supportWhatsappUrl) }
+    var supportEmail by remember(appConfig.supportEmail) { mutableStateOf(appConfig.supportEmail.ifBlank { AppDefaults.SUPPORT_EMAIL }) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -587,7 +606,7 @@ private fun AdminOverviewTab(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Maintenance & Config",
+                            text = if (isBangla) "লাইভ ব্যানার ও সেটিংস" else "Maintenance & Config",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -603,6 +622,15 @@ private fun AdminOverviewTab(
                             dailyAdLimit = AdMobConfig.DEFAULT_DAILY_AD_LIMIT.toString()
                             adReward = AdMobConfig.DEFAULT_AD_REWARD_AMOUNT.toString()
                             referralBonus = AppDefaults.REFERRAL_BONUS_AMOUNT.toInt().toString()
+                            updateBannerEnabled = false
+                            latestVersionCode = "1"
+                            latestVersionName = "1.0"
+                            updateMessage = ""
+                            updateUrl = ""
+                            forceUpdate = false
+                            supportTelegramUrl = ""
+                            supportWhatsappUrl = ""
+                            supportEmail = AppDefaults.SUPPORT_EMAIL
                         },
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
@@ -624,12 +652,17 @@ private fun AdminOverviewTab(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Maintenance Mode",
+                                text = if (isBangla) "রক্ষণাবেক্ষণ নোটিশ ব্যানার" else "Maintenance Mode",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = if (maintenanceMode) "Notice banner shown to all users" else "All earning & payout flows live",
+                                text = when {
+                                    maintenanceMode && isBangla -> "হোম স্ক্রিনে সব ব্যবহারকারী দেখছে"
+                                    maintenanceMode -> "Notice banner shown to all users"
+                                    isBangla -> "সব আর্নিং ও পেআউট সচল আছে"
+                                    else -> "All earning & payout flows live"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = KoriTheme.colors.textSecondary
                             )
@@ -645,8 +678,8 @@ private fun AdminOverviewTab(
                 OutlinedTextField(
                     value = maintenanceMessage,
                     onValueChange = { if (it.length <= 300) maintenanceMessage = it },
-                    label = { Text("Maintenance Banner Message") },
-                    placeholder = { Text("Scheduled maintenance in progress...") },
+                    label = { Text(if (isBangla) "রক্ষণাবেক্ষণ ব্যানারের বার্তা" else "Maintenance Banner Message") },
+                    placeholder = { Text(if (isBangla) "সিস্টেম আপডেট চলছে, কিছুক্ষণ পরে চেষ্টা করুন..." else "Scheduled maintenance in progress...") },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -700,8 +733,255 @@ private fun AdminOverviewTab(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(14.dp))
+                Surface(
+                    color = if (updateBannerEnabled) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isBangla) "হোম আপডেট নোটিশ ব্যানার" else "App Update Notice Banner",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = when {
+                                    updateBannerEnabled && isBangla -> "হোম স্ক্রিনে সব ব্যবহারকারীকে দেখানো হচ্ছে"
+                                    updateBannerEnabled -> "Shown on Home screen to all users"
+                                    isBangla -> "ব্যবহারকারীদের কাছ থেকে লুকানো আছে"
+                                    else -> "Hidden from users"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = KoriTheme.colors.textSecondary
+                            )
+                        }
+                        Switch(
+                            checked = updateBannerEnabled,
+                            onCheckedChange = { updateBannerEnabled = it },
+                            modifier = Modifier.testTag("admin_update_banner_switch")
+                        )
+                    }
+                }
+                if (updateBannerEnabled) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = latestVersionCode,
+                            onValueChange = { if (it.all(Char::isDigit)) latestVersionCode = it },
+                            label = { Text(if (isBangla) "ভার্সন কোড" else "Version Code") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = latestVersionName,
+                            onValueChange = { if (it.length <= 24) latestVersionName = it },
+                            label = { Text(if (isBangla) "ভার্সন নাম" else "Version Name") },
+                            placeholder = { Text("1.1") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = updateMessage,
+                        onValueChange = { if (it.length <= 300) updateMessage = it },
+                        label = { Text(if (isBangla) "আপডেট বার্তা" else "Update Notice Message") },
+                        placeholder = { Text(if (isBangla) "নতুন ফিচার ও দ্রুত পেমেন্টের জন্য আপডেট করুন!" else "New version available with faster payouts!") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = updateUrl,
+                        onValueChange = { if (it.length <= 500) updateUrl = it },
+                        label = { Text(if (isBangla) "আপডেট / ডাউনলোড লিংক (https://)" else "Download / Update URL (https://)") },
+                        placeholder = { Text("https://...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (isBangla) "বন্ধ করার বাটন লুকান (বাধ্যতামূলক আপডেট)" else "Hide dismiss button (important update)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = KoriTheme.colors.textSecondary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = forceUpdate,
+                            onCheckedChange = { forceUpdate = it },
+                            modifier = Modifier.testTag("admin_force_update_switch")
+                        )
+                    }
+                }
+                if (maintenanceMode || updateBannerEnabled) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = if (isBangla) "হোম স্ক্রিন লাইভ প্রিভিউ" else "Home Screen Live Preview",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = KoriTheme.colors.textSecondary
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    if (maintenanceMode) {
+                        Surface(
+                            color = KoriTheme.colors.dangerContainer,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = if (updateBannerEnabled) 8.dp else 0.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Build,
+                                    contentDescription = null,
+                                    tint = KoriTheme.colors.danger,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isBangla) "রক্ষণাবেক্ষণ চলছে" else "Maintenance Notice",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = KoriTheme.colors.danger
+                                    )
+                                    Text(
+                                        text = maintenanceMessage.ifBlank {
+                                            if (isBangla) "অ্যাপটি আপডেট করা হচ্ছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।"
+                                            else "We are improving the app. Please check back shortly."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (updateBannerEnabled) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SystemUpdate,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isBangla) "নতুন আপডেট এসেছে" else "Update Available",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = MaterialTheme.colorScheme.primary
+                                        ) {
+                                            Text(
+                                                text = "v${latestVersionName.ifBlank { "1.0" }}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                        if (forceUpdate) {
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = KoriTheme.colors.danger
+                                            ) {
+                                                Text(
+                                                    text = if (isBangla) "বাধ্যতামূলক" else "REQUIRED",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = updateMessage.ifBlank {
+                                            if (isBangla) "নতুন ফিচার ও দ্রুত পেমেন্টের জন্য অ্যাপটি আপডেট করুন।"
+                                            else "Install the latest version for new features and improvements."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = KoriTheme.colors.textSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = if (isBangla) "হেল্প ডেস্ক ও সাপোর্ট লিংক" else "Help Desk & Support Links",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = supportTelegramUrl,
+                    onValueChange = { if (it.length <= 300) supportTelegramUrl = it },
+                    label = { Text(if (isBangla) "টেলিগ্রাম লিংক বা @username" else "Telegram URL or @username") },
+                    placeholder = { Text("https://t.me/incomekori_support") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_support_telegram_input")
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = supportWhatsappUrl,
+                    onValueChange = { if (it.length <= 300) supportWhatsappUrl = it },
+                    label = { Text(if (isBangla) "হোয়াটসঅ্যাপ লিংক বা নম্বর" else "WhatsApp URL or number") },
+                    placeholder = { Text("017XXXXXXXX or https://wa.me/...") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_support_whatsapp_input")
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = supportEmail,
+                    onValueChange = { if (it.length <= 120) supportEmail = it },
+                    label = { Text(if (isBangla) "সাপোর্ট ইমেইল" else "Support Email") },
+                    placeholder = { Text(AppDefaults.SUPPORT_EMAIL) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_support_email_input")
+                )
+                Spacer(Modifier.height(14.dp))
                 GradientActionButton(
-                    text = "Save Configuration",
+                    text = if (isBangla) "সেটিংস ও ব্যানার সেভ করুন" else "Save Configuration",
                     icon = Icons.Rounded.Save,
                     loading = isBusy,
                     enabled = !isBusy,
@@ -714,7 +994,16 @@ private fun AdminOverviewTab(
                                 dailyEarningGoal = (dailyGoal.toDoubleOrNull() ?: 100.0).coerceAtLeast(10.0),
                                 dailyAdLimit = (dailyAdLimit.toLongOrNull() ?: 10L).coerceIn(1L, 100L),
                                 adRewardAmount = (adReward.toDoubleOrNull() ?: 2.0).coerceIn(0.5, 500.0),
-                                referralBonusAmount = (referralBonus.toDoubleOrNull() ?: 25.0).coerceAtLeast(0.0)
+                                referralBonusAmount = (referralBonus.toDoubleOrNull() ?: 25.0).coerceAtLeast(0.0),
+                                updateBannerEnabled = updateBannerEnabled,
+                                latestVersionCode = (latestVersionCode.toLongOrNull() ?: 1L).coerceIn(1L, 10_000L),
+                                latestVersionName = latestVersionName.trim().ifBlank { "1.0" },
+                                updateMessage = updateMessage.trim(),
+                                updateUrl = updateUrl.trim(),
+                                forceUpdate = forceUpdate,
+                                supportTelegramUrl = supportTelegramUrl.trim(),
+                                supportWhatsappUrl = supportWhatsappUrl.trim(),
+                                supportEmail = supportEmail.trim().ifBlank { AppDefaults.SUPPORT_EMAIL }
                             )
                         )
                     },

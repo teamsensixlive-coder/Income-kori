@@ -250,6 +250,85 @@ class IncomeKoriRepository(
         }
     }
 
+    /**
+     * Safely writes initial onboarding fields allowed by firestore.rules (/users/{uid}).
+     * Never writes unpermitted keys such as PIN hashes or payment preferences.
+     */
+    suspend fun syncOnboardingProfile(
+        fullName: String,
+        phone: String,
+        referredByCode: String,
+    ): Result<Unit> {
+        val user = auth.currentUser ?: return Result.failure(IllegalStateException("Not signed in"))
+        val uid = user.uid
+        val path = "users/$uid"
+        val cleanName = fullName.trim().ifBlank {
+            user.displayName?.trim().takeUnless { it.isNullOrBlank() } ?: "Income Kori Member"
+        }.take(80)
+        val cleanPhone = phone.trim().takeIf { AppDefaults.BD_PHONE_REGEX.matches(it) }.orEmpty()
+        val cleanRef = referredByCode.trim().uppercase()
+            .takeIf { AppDefaults.REFERRAL_CODE_REGEX.matches(it) }
+        val ownCode = generateReferralCode(uid)
+
+        return try {
+            val docRef = db.collection("users").document(uid)
+            val existing = docRef.get().await()
+            if (!existing.exists()) {
+                val safeEmail = (user.email?.trim().takeUnless { it.isNullOrBlank() } ?: "member@incomekori.app")
+                    .take(120)
+                val safePhoto = user.photoUrl?.toString()?.takeIf {
+                    it.startsWith("https://") || it.startsWith("http://")
+                }?.take(500)
+
+                val payload = mutableMapOf<String, Any>(
+                    "userId" to uid,
+                    "fullName" to cleanName,
+                    "email" to safeEmail,
+                    "phone" to cleanPhone,
+                    "referralCode" to ownCode,
+                    "verificationStatus" to "UNVERIFIED",
+                    "accountStatus" to "ACTIVE",
+                    "role" to "USER",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+                if (!safePhoto.isNullOrBlank()) {
+                    payload["photoUrl"] = safePhoto
+                }
+                if (cleanRef != null && cleanRef != ownCode) {
+                    payload["referredByCode"] = cleanRef
+                }
+                docRef.set(payload).await()
+            } else {
+                val updateMap = mapOf(
+                    "fullName" to cleanName,
+                    "phone" to cleanPhone,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+                docRef.update(updateMap).await()
+                val alreadyReferred = existing.getString("referredByCode").orEmpty()
+                if (alreadyReferred.isBlank() && cleanRef != null && cleanRef != ownCode) {
+                    try {
+                        docRef.update(
+                            mapOf(
+                                "referredByCode" to cleanRef,
+                                "updatedAt" to FieldValue.serverTimestamp(),
+                            )
+                        ).await()
+                    } catch (_: Exception) {
+                        // Referral update rule rejects invalid or duplicate codes cleanly
+                    }
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun updateProfile(fullName: String, phone: String): Result<Unit> {
         val cleanName = fullName.trim()
         val cleanPhone = phone.trim()
@@ -442,8 +521,16 @@ class IncomeKoriRepository(
         if (cleanNote.length !in 5..500) {
             return Result.failure(IllegalArgumentException("Proof details must be between 5 and 500 characters."))
         }
-        if (cleanUrl.isNotEmpty() && !(cleanUrl.startsWith("https://") || cleanUrl.startsWith("http://"))) {
-            return Result.failure(IllegalArgumentException("Proof link must start with https:// or http://"))
+        val isDataImage = cleanUrl.startsWith("data:image/jpeg;base64,") ||
+            cleanUrl.startsWith("data:image/jpg;base64,") ||
+            cleanUrl.startsWith("data:image/png;base64,") ||
+            cleanUrl.startsWith("data:image/webp;base64,")
+        val isHttpUrl = cleanUrl.startsWith("https://") || cleanUrl.startsWith("http://")
+        if (cleanUrl.isNotEmpty() && !(isDataImage || isHttpUrl)) {
+            return Result.failure(IllegalArgumentException("Please upload a screenshot or enter a valid https:// link."))
+        }
+        if (cleanUrl.length > 240_000 || (isHttpUrl && cleanUrl.length > 500)) {
+            return Result.failure(IllegalArgumentException("Screenshot is too large. Please choose a smaller image."))
         }
         val uid = try {
             requireUserId()
@@ -466,7 +553,7 @@ class IncomeKoriRepository(
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
             if (cleanUrl.isNotEmpty()) {
-                payload["proofUrl"] = cleanUrl.take(500)
+                payload["proofUrl"] = cleanUrl
             }
             db.collection("users").document(uid)
                 .collection("taskSubmissions").document(submissionId)
